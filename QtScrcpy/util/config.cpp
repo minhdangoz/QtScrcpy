@@ -48,17 +48,17 @@
 #define COMMON_CODEC_OPTIONS_DEF ""
 
 #define COMMON_CODEC_NAME_KEY "CodecName"
-#define COMMON_CODEC_NAME_DEF ""
+#define COMMON_CODEC_NAME_DEF "OMX.google.h264.encoder"
 
 // user config
 #define COMMON_RECORD_KEY "RecordPath"
 #define COMMON_RECORD_DEF ""
 
 #define COMMON_BITRATE_KEY "BitRate"
-#define COMMON_BITRATE_DEF 2000000
+#define COMMON_BITRATE_DEF 1000000
 
 #define COMMON_MAX_SIZE_INDEX_KEY "MaxSizeIndex"
-#define COMMON_MAX_SIZE_INDEX_DEF 2
+#define COMMON_MAX_SIZE_INDEX_DEF 0
 
 #define COMMON_RECORD_FORMAT_INDEX_KEY "RecordFormatIndex"
 #define COMMON_RECORD_FORMAT_INDEX_DEF 0
@@ -73,13 +73,13 @@
 #define COMMON_RECORD_BACKGROUD_DEF false
 
 #define COMMON_REVERSE_CONNECT_KEY "ReverseConnect"
-#define COMMON_REVERSE_CONNECT_DEF true
+#define COMMON_REVERSE_CONNECT_DEF false
 
 #define COMMON_SHOW_FPS_KEY "ShowFPS"
 #define COMMON_SHOW_FPS_DEF false
 
 #define COMMON_WINDOW_ON_TOP_KEY "WindowOnTop"
-#define COMMON_WINDOW_ON_TOP_DEF false
+#define COMMON_WINDOW_ON_TOP_DEF true
 
 #define COMMON_AUTO_OFF_SCREEN_KEY "AutoOffScreen"
 #define COMMON_AUTO_OFF_SCREEN_DEF false
@@ -100,7 +100,7 @@
 #define COMMON_TRAY_MESSAGE_SHOWN_DEF false
 
 #define COMMON_SHOW_TOOLBAR_KEY "showToolbar"
-#define COMMON_SHOW_TOOLBAR_DEF true
+#define COMMON_SHOW_TOOLBAR_DEF false
 
 // device config
 #define SERIAL_WINDOW_RECT_KEY_X "WindowRectX"

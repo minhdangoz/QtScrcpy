@@ -8,21 +8,21 @@
 struct UserBootConfig
 {
     QString recordPath = "";
-    quint32 bitRate = 2000000;
+    quint32 bitRate = 1000000;
     int maxSizeIndex = 0;
     int recordFormatIndex = 0;
     int lockOrientationIndex = 0;
     bool recordScreen     = false;
     bool recordBackground = false;
-    bool reverseConnect   = true;
+    bool reverseConnect   = false;
     bool showFPS          = false;
-    bool windowOnTop      = false;
+    bool windowOnTop      = true;
     bool autoOffScreen    = false;
     bool framelessWindow  = false;
     bool keepAlive        = false;
     bool simpleMode       = false;
     bool autoUpdateDevice = true;
-    bool showToolbar      = true;
+    bool showToolbar      = false;
 };
 
 class QSettings;

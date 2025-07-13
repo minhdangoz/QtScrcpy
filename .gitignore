@@ -15,3 +15,6 @@ build-*
 userdata.ini
 Info_Mac.plist
 /ci/build_temp
+/CMakeFiles
+/QtScrcpy/QtScrcpy_autogen
+/QtScrcpy/CMakeFiles
