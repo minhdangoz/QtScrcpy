@@ -690,39 +690,19 @@ int Dialog::findDeviceFromeSerialBox(bool wifi)
 
 void Dialog::on_wifiConnectBtn_clicked()
 {
-    on_stopAllServerBtn_clicked();
-    delayMs(200);
-
-    on_updateDevice_clicked();
-    delayMs(200);
-
-    int firstUsbDevice = findDeviceFromeSerialBox(false);
-    if (-1 == firstUsbDevice) {
-        qWarning() << "No use device is found!";
+    if (ui->connectedPhoneList->count() == 0) {
+        qWarning() << "No devices connected!";
+        outLog("No devices connected!", true);
         return;
     }
-    ui->serialBox->setCurrentIndex(firstUsbDevice);
 
-    on_getIPBtn_clicked();
-    delayMs(200);
-
-    on_startAdbdBtn_clicked();
-    delayMs(1000);
-
-    on_wirelessConnectBtn_clicked();
-    delayMs(2000);
-
-    on_updateDevice_clicked();
-    delayMs(200);
-
-    int firstWifiDevice = findDeviceFromeSerialBox(true);
-    if (-1 == firstWifiDevice) {
-        qWarning() << "No wifi device is found!";
-        return;
+    outLog("Starting all connected devices...", true);
+    
+    for (int i = 0; i < ui->serialBox->count(); ++i) {
+        ui->serialBox->setCurrentIndex(i);
+        on_startServerBtn_clicked();
+        delayMs(1500); // Small delay between device connections
     }
-    ui->serialBox->setCurrentIndex(firstWifiDevice);
-
-    on_startServerBtn_clicked();
 }
 
 void Dialog::on_connectedPhoneList_itemDoubleClicked(QListWidgetItem *item)
