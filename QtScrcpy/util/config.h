@@ -36,7 +36,6 @@ public:
     // config
     QString getLanguage();
     QString getTitle();
-    QString getServerVersion();
     int getMaxFps();
     int getDesktopOpenGL();
     int getSkin();
@@ -67,6 +66,11 @@ public:
     void saveIpHistory(const QString &ip);
     QStringList getIpHistory(); 
     void clearIpHistory();
+
+    // Port history methods
+    void savePortHistory(const QString &port);
+    QStringList getPortHistory(); 
+    void clearPortHistory();
 
 private:
     explicit Config(QObject *parent = nullptr);
