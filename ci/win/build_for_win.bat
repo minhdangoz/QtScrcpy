@@ -78,6 +78,12 @@ set output_path=%script_path%..\..\output
 if exist %output_path% (          
     rmdir /q /s %output_path%
 )
+
+:: 清理源目录中的CMake缓存文件
+cd %script_path%..\..
+if exist CMakeCache.txt del /F CMakeCache.txt
+if exist CMakeFiles rd /S /Q CMakeFiles
+
 :: 删除临时目录
 set temp_path=%script_path%..\build_temp
 if exist %temp_path% (          
