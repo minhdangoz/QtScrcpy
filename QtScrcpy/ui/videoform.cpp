@@ -835,7 +835,8 @@ void VideoForm::dropEvent(QDropEvent *event)
             continue;
         }
 
-        if (fileInfo.isFile() && fileInfo.suffix() == "apk") {
+        const QString suffix = fileInfo.suffix().toLower();
+        if (fileInfo.isFile() && (suffix == "apk" || suffix == "xapk" || suffix == "apks")) {
             emit device->installApkRequest(file);
             continue;
         }

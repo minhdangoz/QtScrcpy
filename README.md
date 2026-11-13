@@ -212,7 +212,7 @@ Note: it is not necessary to keep your Android device connected via USB after yo
 - Supports multiple device connections
 - Full-screen display
 - Display on the top
-- Install apk: drag and drop apk to the video window to install
+- Install apps: drag and drop `.apk`, `.xapk`, or `.apks` files to the video window. Archives are extracted to a temporary directory, then all contained APKs (including subdirectories) are installed together using `adb install-multiple -r`. Linux/macOS require `unzip` on `PATH`; Windows uses PowerShell/.NET. Only APKs are installed; OBB data is not copied. Archives containing APK variants for different devices may need a device-specific APK set.
 - Transfer files: Drag files to the video window to send files to Android devices
 - Background recording: record only, no display interface
 - Copy-paste
