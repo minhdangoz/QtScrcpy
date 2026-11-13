@@ -45,24 +45,17 @@ void KeepRatioWidget::adjustSubWidget()
         return;
     }
 
-    QSize curSize = size();
-    QPoint pos(0, 0);
-    int width = 0;
-    int height = 0;
-    if (m_widthHeightRatio > 1.0f) {
-        // base width
-        width = curSize.width();
-        height = curSize.width() / m_widthHeightRatio;
-        pos.setY((curSize.height() - height) / 2);
-    } else if (m_widthHeightRatio > 0.0f) {
-        // base height
-        height = curSize.height();
-        width = curSize.height() * m_widthHeightRatio;
-        pos.setX((curSize.width() - width) / 2);
-    } else {
-        // full widget
-        height = curSize.height();
-        width = curSize.width();
+    const QSize curSize = size();
+    int width = curSize.width();
+    int height = curSize.height();
+    if (m_widthHeightRatio > 0.0f) {
+        // Fit inside both dimensions without changing the containing window's size.
+        if (width > height * m_widthHeightRatio) {
+            width = height * m_widthHeightRatio;
+        } else {
+            height = width / m_widthHeightRatio;
+        }
     }
+    const QPoint pos((curSize.width() - width) / 2, (curSize.height() - height) / 2);
     m_subWidget->setGeometry(pos.x(), pos.y(), width, height);
 }

@@ -67,6 +67,7 @@ void VideoForm::initUI()
     m_videoWidget->hide();
     ui->keepRatioWidget->setWidget(m_videoWidget);
     ui->keepRatioWidget->setWidthHeightRatio(m_widthHeightRatio);
+    ui->keepRatioWidget->setMinimumSize(m_videoWidget->minimumSizeHint());
 
     m_fpsLabel = new QLabel(m_videoWidget);
     QFont ft;
@@ -762,32 +763,6 @@ void VideoForm::showEvent(QShowEvent *event)
         QTimer::singleShot(500, this, [this](){
             showToolForm(this->show_toolbar);
         });
-    }
-}
-
-void VideoForm::resizeEvent(QResizeEvent *event)
-{
-    Q_UNUSED(event)
-    QSize goodSize = ui->keepRatioWidget->goodSize();
-    if (goodSize.isEmpty()) {
-        return;
-    }
-    QSize curSize = size();
-    // 限制VideoForm尺寸不能小于keepRatioWidget good size
-    if (m_widthHeightRatio > 1.0f) {
-        // hor
-        if (curSize.height() <= goodSize.height()) {
-            setMinimumHeight(goodSize.height());
-        } else {
-            setMinimumHeight(0);
-        }
-    } else {
-        // ver
-        if (curSize.width() <= goodSize.width()) {
-            setMinimumWidth(goodSize.width());
-        } else {
-            setMinimumWidth(0);
-        }
     }
 }
 

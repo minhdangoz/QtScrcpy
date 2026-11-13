@@ -60,7 +60,6 @@ protected:
 
     void paintEvent(QPaintEvent *) override;
     void showEvent(QShowEvent *event) override;
-    void resizeEvent(QResizeEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
     void dragEnterEvent(QDragEnterEvent *event) override;
