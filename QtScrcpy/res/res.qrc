@@ -4,6 +4,8 @@
         <file>image/videoform/phone-h.png</file>
         <file>image/videoform/phone-v.png</file>
         <file>qss/psblack.css</file>
+        <file>qss/workspace.css</file>
+        <file>image/workspace/check.svg</file>
         <file>qss/psblack/add_bottom.png</file>
         <file>qss/psblack/add_left.png</file>
         <file>qss/psblack/add_right.png</file>

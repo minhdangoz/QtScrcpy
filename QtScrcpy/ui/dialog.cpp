@@ -3,11 +3,16 @@
 #include <QFileDialog>
 #include <QKeyEvent>
 #include <QRandomGenerator>
+#include <QSignalBlocker>
+#include <QPainter>
+#include <QStyledItemDelegate>
+#include <QTabWidget>
 #include <QTime>
 #include <QTimer>
 
 #include "config.h"
 #include "dialog.h"
+#include "devicemanagementpanel.h"
 #include "ui_dialog.h"
 #include "videoform.h"
 #include "../groupcontroller/groupcontroller.h"
@@ -15,6 +20,85 @@
 #ifdef Q_OS_WIN32
 #include "../util/winutils.h"
 #endif
+
+namespace {
+enum class WorkspaceGlyph { Device, Play, Stop, Apps, Refresh };
+
+QIcon workspaceIcon(WorkspaceGlyph glyph, const QColor &color = QColor("#93dcca"))
+{
+    QPixmap pixmap(48, 48);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.scale(2, 2);
+    painter.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    if (glyph == WorkspaceGlyph::Device) {
+        painter.drawRoundedRect(QRectF(3, 4, 18, 13), 2, 2);
+        painter.drawLine(QPointF(12, 17), QPointF(12, 21));
+        painter.drawLine(QPointF(8, 21), QPointF(16, 21));
+    } else if (glyph == WorkspaceGlyph::Play) {
+        painter.setBrush(color);
+        painter.drawPolygon(QPolygonF({QPointF(8, 5), QPointF(19, 12), QPointF(8, 19)}));
+    } else if (glyph == WorkspaceGlyph::Stop) {
+        painter.setBrush(color);
+        painter.drawRoundedRect(QRectF(6, 6, 12, 12), 2, 2);
+    } else if (glyph == WorkspaceGlyph::Apps) {
+        for (int x : {4, 14}) for (int y : {4, 14}) painter.drawRoundedRect(QRectF(x, y, 6, 6), 1, 1);
+    } else {
+        painter.drawArc(QRectF(5, 5, 14, 14), 35 * 16, 285 * 16);
+        painter.drawLine(QPointF(20, 5), QPointF(20, 10));
+        painter.drawLine(QPointF(15, 10), QPointF(20, 10));
+    }
+    painter.end();
+    pixmap.setDevicePixelRatio(2);
+    return QIcon(pixmap);
+}
+
+class DeviceListDelegate : public QStyledItemDelegate
+{
+public:
+    explicit DeviceListDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
+    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override { return QSize(0, 82); }
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem background(option);
+        initStyleOption(&background, index);
+        background.text.clear();
+        background.icon = QIcon();
+        option.widget->style()->drawControl(QStyle::CE_ItemViewItem, &background, painter, option.widget);
+        painter->save();
+        painter->setClipRect(option.rect);
+        painter->setRenderHint(QPainter::Antialiasing);
+        const QRect rect = option.rect.adjusted(10, 7, -10, -7);
+        workspaceIcon(WorkspaceGlyph::Device).paint(painter, QRect(rect.left(), rect.top() + 9, 30, 30));
+        const QString serial = index.data(Qt::UserRole).toString();
+        const bool mirroring = index.data(Qt::UserRole + 1).toBool();
+        const QString badgeText = mirroring ? QObject::tr("Live") : (serial.contains(':') ? QObject::tr("Wi-Fi") : QObject::tr("USB"));
+        QFont small = option.font;
+        small.setPixelSize(11);
+        const int badgeWidth = QFontMetrics(small).horizontalAdvance(badgeText) + 16;
+        const QRect badge(rect.right() - badgeWidth, rect.top() + 7, badgeWidth, 22);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(mirroring ? "#2d5a48" : "#293e4d"));
+        painter->drawRoundedRect(badge, 6, 6);
+        painter->setPen(QColor(mirroring ? "#8ee9bd" : "#a9c5d7"));
+        painter->setFont(small);
+        painter->drawText(badge, Qt::AlignCenter, badgeText);
+        const int textX = rect.left() + 42;
+        QFont nameFont = option.font;
+        nameFont.setBold(true);
+        painter->setFont(nameFont);
+        painter->setPen(QColor("#e6f0f7"));
+        painter->drawText(QRect(textX, rect.top() + 5, badge.left() - textX - 8, 24), Qt::AlignVCenter,
+                          QFontMetrics(nameFont).elidedText(index.data().toString(), Qt::ElideRight, badge.left() - textX - 8));
+        painter->setFont(small);
+        painter->setPen(QColor("#91aabd"));
+        painter->drawText(QRect(textX, rect.top() + 33, rect.right() - textX, 22), Qt::AlignVCenter,
+                          QFontMetrics(small).elidedText(serial, Qt::ElideMiddle, rect.right() - textX));
+        painter->restore();
+    }
+};
+}
 
 QString s_keyMapPath = "";
 
@@ -70,11 +154,32 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
             //log = m_adb.getStdOut();
             if (args.contains("devices")) {
                 QStringList devices = m_adb.getDevicesSerialFromStdOut();
-                ui->serialBox->clear();
-                ui->connectedPhoneList->clear();
-                for (auto &item : devices) {
-                    ui->serialBox->addItem(item);
-                    ui->connectedPhoneList->addItem(Config::getInstance().getNickName(item) + "-" + item);
+                const QString selectedSerial = m_selectedSerial;
+                {
+                    const QSignalBlocker serialBlocker(ui->serialBox);
+                    const QSignalBlocker listBlocker(ui->connectedPhoneList);
+                    ui->serialBox->clear();
+                    ui->connectedPhoneList->clear();
+                    for (const auto &item : devices) {
+                        ui->serialBox->addItem(item);
+                        auto *deviceItem = new QListWidgetItem(Config::getInstance().getNickName(item));
+                        deviceItem->setData(Qt::UserRole, item);
+                        deviceItem->setToolTip(deviceItem->text() + "\n" + item);
+                        ui->connectedPhoneList->addItem(deviceItem);
+                    }
+                    const int previousIndex = ui->serialBox->findText(selectedSerial);
+                    // Never silently retarget device actions when the selected device disappears.
+                    ui->serialBox->setCurrentIndex(selectedSerial.isEmpty() && !devices.isEmpty() ? 0 : previousIndex);
+                }
+                on_serialBox_currentIndexChanged(ui->serialBox->currentIndex());
+                for (auto it = m_devicePanels.cbegin(); it != m_devicePanels.cend(); ++it) {
+                    if (it.value()) {
+                        it.value()->setDeviceAvailable(devices.contains(it.key()));
+                    }
+                }
+                const auto mirrors = m_mirroringSerials;
+                for (const auto &serial : mirrors) {
+                    if (!devices.contains(serial)) qsc::IDeviceManage::getInstance().disconnectDevice(serial);
                 }
             } else if (args.contains("show") && args.contains("wlan0")) {
                 QString ip = m_adb.getDeviceIPFromStdOut();
@@ -103,6 +208,12 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
         if (!log.isEmpty()) {
             outLog(log, newLine);
         }
+        if (processResult != qsc::AdbProcess::AER_SUCCESS_START) m_discoveryTimeout.stop();
+        if (args.contains("devices")) {
+            ui->workspaceStatus->setText(processResult == qsc::AdbProcess::AER_SUCCESS_START ? tr("Refreshing devices…")
+                                         : (processResult == qsc::AdbProcess::AER_SUCCESS_EXEC ? tr("Ready") : tr("ADB unavailable")));
+        }
+        ui->stopAdbBtn->setEnabled(m_adb.isRuning());
     });
 
     m_hideIcon = new QSystemTrayIcon(this);
@@ -132,12 +243,45 @@ Dialog::~Dialog()
     qDebug() << "~Dialog()";
     updateBootConfig(false);
     qsc::IDeviceManage::getInstance().disconnectAllDevice();
+    // Destroy panels while their destroyed callbacks can still access m_devicePanels.
+    const auto panels = m_devicePanels.values();
+    for (const auto &panel : panels) {
+        delete panel.data();
+    }
     delete ui;
 }
 
 void Dialog::initUI()
 {
     setAttribute(Qt::WA_DeleteOnClose);
+    QFile theme(":/qss/workspace.css");
+    if (theme.open(QIODevice::ReadOnly)) setStyleSheet(QString::fromUtf8(theme.readAll()));
+    setMinimumSize(1000, 720);
+    ui->selectedDeviceTitle->setTextFormat(Qt::PlainText);
+    ui->selectedDeviceTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    ui->connectedPhoneList->setItemDelegate(new DeviceListDelegate(ui->connectedPhoneList));
+    ui->connectedPhoneList->setUniformItemSizes(true);
+    ui->connectedPhoneList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    ui->brandIcon->setPixmap(workspaceIcon(WorkspaceGlyph::Device).pixmap(42, 42));
+    ui->brandIcon->setFixedSize(48, 48);
+    ui->selectedDeviceIcon->setPixmap(workspaceIcon(WorkspaceGlyph::Device).pixmap(42, 42));
+    ui->selectedDeviceIcon->setFixedSize(48, 48);
+    ui->startServerBtn->setIcon(workspaceIcon(WorkspaceGlyph::Play, QColor("#153d2e")));
+    ui->stopServerBtn->setIcon(workspaceIcon(WorkspaceGlyph::Stop, QColor("#dda8b4")));
+    ui->deviceControlBtn->setIcon(workspaceIcon(WorkspaceGlyph::Apps));
+    ui->updateDevice->setIcon(workspaceIcon(WorkspaceGlyph::Refresh));
+    ui->usbConnectBtn->setToolTip(tr("Stop all current mirrors, then mirror the first USB device"));
+    ui->wifiConnectBtn->setToolTip(tr("Start mirroring every connected device"));
+    ui->outEdit->document()->setMaximumBlockCount(1200);
+    m_discoveryTimeout.setParent(this);
+    m_discoveryTimeout.setObjectName("discoveryTimeout");
+    m_discoveryTimeout.setSingleShot(true);
+    connect(&m_discoveryTimeout, &QTimer::timeout, this, [this]() {
+        outLog(tr("Device discovery timed out. Check ADB and refresh the device list."));
+        ui->workspaceStatus->setText(tr("ADB unavailable"));
+        m_adb.kill();
+    });
+    connect(ui->connectedPhoneList, &QListWidget::currentRowChanged, ui->serialBox, &QComboBox::setCurrentIndex);
     //setWindowFlags(windowFlags() | Qt::WindowMinimizeButtonHint | Qt::WindowCloseButtonHint | Qt::CustomizeWindowHint);
 
     setWindowTitle(Config::getInstance().getTitle());
@@ -190,6 +334,32 @@ void Dialog::initUI()
         ui->devicePortEdt->lineEdit()->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(ui->devicePortEdt->lineEdit(), &QWidget::customContextMenuRequested,
                 this, &Dialog::showPortEditMenu);
+    }
+    on_refreshGameScriptBtn_clicked();
+    updateDevicePresentation();
+}
+
+void Dialog::updateDevicePresentation()
+{
+    const QString serial = ui->serialBox->currentText();
+    const bool selected = ui->serialBox->currentIndex() >= 0 && !serial.isEmpty();
+    const bool mirroring = selected && m_mirroringSerials.contains(serial);
+    ui->devicesSummary->setText(ui->serialBox->count() ? tr("%1 connected").arg(ui->serialBox->count()) : tr("No devices detected"));
+    ui->emptyDevicesHint->setVisible(ui->serialBox->count() == 0);
+    ui->selectedDeviceTitle->setText(selected ? Config::getInstance().getNickName(serial) : tr("Choose a device"));
+    ui->selectedDeviceTitle->setToolTip(selected ? Config::getInstance().getNickName(serial) : QString());
+    ui->selectedDeviceState->setText(mirroring ? tr("Mirroring") : (selected ? tr("Ready") : tr("No device")));
+    ui->selectedDeviceState->setProperty("active", mirroring || selected);
+    ui->selectedDeviceState->style()->unpolish(ui->selectedDeviceState);
+    ui->selectedDeviceState->style()->polish(ui->selectedDeviceState);
+    for (auto *button : {ui->deviceControlBtn, ui->startServerBtn, ui->getIPBtn, ui->startAdbdBtn, ui->updateNameBtn, ui->startAudioBtn, ui->installSndcpyBtn}) button->setEnabled(selected);
+    ui->stopServerBtn->setEnabled(mirroring);
+    ui->stopAllServerBtn->setEnabled(!m_mirroringSerials.isEmpty());
+    ui->applyScriptBtn->setEnabled(mirroring);
+    ui->wifiConnectBtn->setEnabled(ui->serialBox->count() > 0);
+    for (int row = 0; row < ui->connectedPhoneList->count(); ++row) {
+        auto *item = ui->connectedPhoneList->item(row);
+        item->setData(Qt::UserRole + 1, m_mirroringSerials.contains(item->data(Qt::UserRole).toString()));
     }
 }
 
@@ -325,6 +495,7 @@ void Dialog::on_updateDevice_clicked()
         return;
     }
     outLog("update devices...", false);
+    m_discoveryTimeout.start(10000);
     m_adb.execute("", QStringList() << "devices");
 }
 
@@ -542,11 +713,15 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
 #endif
 
     GroupController::instance().addDevice(serial);
+    m_mirroringSerials.insert(serial);
+    updateDevicePresentation();
 }
 
 void Dialog::onDeviceDisconnected(QString serial)
 {
     GroupController::instance().removeDevice(serial);
+    m_mirroringSerials.remove(serial);
+    updateDevicePresentation();
     auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
     if (!device) {
         return;
@@ -731,18 +906,47 @@ void Dialog::on_updateNameBtn_clicked()
 
 void Dialog::on_useSingleModeCheck_clicked()
 {
-    if (ui->useSingleModeCheck->isChecked()) {
-        ui->rightWidget->hide();
-    } else {
-        ui->rightWidget->show();
+    const bool simple = ui->useSingleModeCheck->isChecked();
+    const QList<QPair<QWidget *, QString>> pages = {
+        {ui->displayPage, tr("Display")}, {ui->recordingPage, tr("Recording")}, {ui->controlsPage, tr("Controls")}
+    };
+    int position = 1;
+    for (const auto &page : pages) {
+        const int index = ui->rightWidget->indexOf(page.first);
+        if (simple && index >= 0) ui->rightWidget->removeTab(index);
+        else if (!simple && index < 0) ui->rightWidget->insertTab(position, page.first, page.second);
+        ++position;
     }
-
-    adjustSize();
 }
 
-void Dialog::on_serialBox_currentIndexChanged(const QString &arg1)
+void Dialog::on_serialBox_currentIndexChanged(int index)
 {
-    ui->userNameEdt->setText(Config::getInstance().getNickName(arg1));
+    if (index >= 0) {
+        m_selectedSerial = ui->serialBox->currentText();
+    }
+    const QSignalBlocker listBlocker(ui->connectedPhoneList);
+    ui->connectedPhoneList->setCurrentRow(index);
+    ui->userNameEdt->setText(Config::getInstance().getNickName(ui->serialBox->currentText()));
+    updateDevicePresentation();
+}
+
+void Dialog::on_deviceControlBtn_clicked()
+{
+    const QString serial = ui->serialBox->currentText().trimmed();
+    if (serial.isEmpty()) {
+        return;
+    }
+    auto panel = m_devicePanels.value(serial);
+    if (!panel) {
+        panel = new DeviceManagementPanel(serial, this);
+        m_devicePanels.insert(serial, panel);
+        connect(panel.data(), &QObject::destroyed, this, [this, serial]() {
+            m_devicePanels.remove(serial);
+        });
+    }
+    panel->show();
+    panel->raise();
+    panel->activateWindow();
 }
 
 quint32 Dialog::getBitRate()

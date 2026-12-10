@@ -179,6 +179,8 @@ set(QC_UI_SOURCES
     ui/dialog.cpp
     ui/dialog.h
     ui/dialog.ui
+    ui/devicemanagementpanel.h
+    ui/devicemanagementpanel.cpp
     render/qyuvopenglwidget.h
     render/qyuvopenglwidget.cpp
 )
@@ -223,7 +225,7 @@ endif()
 source_group(util FILES ${QC_UTIL_SOURCES})
 
 # qrc
-set(QC_QRC_SOURCES "res/res.qrc")
+set(QC_QRC_SOURCES "res/res.qrc" "res/devicehelper.qrc")
 
 # main
 set(QC_MAIN_SOURCES

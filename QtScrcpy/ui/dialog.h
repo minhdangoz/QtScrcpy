@@ -8,6 +8,8 @@
 #include <QSystemTrayIcon>
 #include <QListWidget>
 #include <QTimer>
+#include <QMap>
+#include <QSet>
 
 
 #include "adbprocess.h"
@@ -20,6 +22,7 @@ namespace Ui
 }
 
 class QYUVOpenGLWidget;
+class DeviceManagementPanel;
 class Dialog : public QWidget
 {
     Q_OBJECT
@@ -57,7 +60,8 @@ private slots:
     void on_connectedPhoneList_itemDoubleClicked(QListWidgetItem *item);
     void on_updateNameBtn_clicked();
     void on_useSingleModeCheck_clicked();
-    void on_serialBox_currentIndexChanged(const QString &arg1);
+    void on_serialBox_currentIndexChanged(int index);
+    void on_deviceControlBtn_clicked();
 
     void on_startAudioBtn_clicked();
 
@@ -72,6 +76,7 @@ private slots:
 private:
     bool checkAdbRun();
     void initUI();
+    void updateDevicePresentation();
     void updateBootConfig(bool toView = true);
     void execAdbCmd();
     void delayMs(int ms);
@@ -99,6 +104,10 @@ private:
     QAction *m_quit;
     AudioOutput m_audioOutput;
     QTimer m_autoUpdatetimer;
+    QTimer m_discoveryTimeout;
+    QMap<QString, QPointer<DeviceManagementPanel>> m_devicePanels;
+    QString m_selectedSerial;
+    QSet<QString> m_mirroringSerials;
 };
 
 #endif // DIALOG_H

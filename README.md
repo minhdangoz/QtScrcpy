@@ -83,6 +83,62 @@ QuickAssistant Features&Functions:
 - Telegram Group：https://t.me/+Ylf_5V_rDCMyODQ1
 - [QuickAssistant](https://lrbnfell4p.feishu.cn/drive/folder/Hqckfxj5el1Wjpd9uezcX71lnBh)
 
+## Workspace
+
+The device sidebar selects the target for **Start mirroring** and **Device control**.
+Connection, Display, Recording, Controls and Activity tabs group the existing settings.
+**Simple mode** keeps Connection and Activity visible and preserves the other tabs' settings.
+The Activity tab contains the bounded log and custom ADB commands. Device discovery times out
+after 10 seconds so a stalled ADB process can be retried from Refresh.
+
+Stream shutdown interrupts socket reads and frame-buffer waits before joining the decoder thread.
+Connection handshakes run asynchronously, including fragmented headers and stalled peers.
+Regression tests cover these cases with localhost sockets; physical USB/Wi-Fi disconnect and
+reconnect still require verification on the target device.
+
+## Device control
+
+Select a device in the list (or the serial selector), then click **Device control**.
+The panel stays bound to that serial even when the device list refreshes or another device is selected.
+If the selected device disappears, selection is cleared instead of silently switching devices.
+
+The **App management** tab queries enabled, exported phone/Android TV launcher activities for the
+Android user active at refresh time. Each app appears once, with its Android label and icon;
+background-only packages are excluded. Search by app or package name, filter All/User/System apps,
+and click a column header to sort. Select an app and click **Open app**, or double-click its row.
+The selected launcher component is opened directly, including TV-only apps and activity aliases.
+**Clear data…** requires confirmation showing the package, serial and Android user, and permanently
+deletes that app's data and sign-in state for that user. Refresh after switching Android users.
+
+ADB commands run asynchronously with a 30-second timeout. Connection, authorization and Android
+policy errors appear in the panel. The bundled read-only catalog DEX runs as ADB shell via
+`app_process` from a content-addressed file in `/data/local/tmp`; no APK installation or root is required.
+It queries Android PackageManager and renders drawable/adaptive icons to bounded PNGs. If an icon
+cannot be read, a fallback icon is shown. A catalog query failure is reported without falling back
+to an all-packages listing.
+After a detected disconnect/reconnect, app actions stay disabled until the list is refreshed.
+
+To build and run the workspace, device-control and stream-disconnect regression tests (Qt Test required):
+
+```sh
+cmake -S . -B build/device-management -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_DESIRED_VERSION=5 -DQTSCRCPY_BUILD_TESTS=ON
+cmake --build build/device-management --parallel 6
+ctest --test-dir build/device-management --output-on-failure
+```
+
+Tests use a local fake ADB, temporary configuration and localhost sockets, and never issue commands to real devices.
+Before release, verify app listing, filters/sorting, phone/TV app launch, clear-data cancellation
+and confirmation on a disposable app, and disconnect/reconnect behavior on actual target devices.
+
+The helper source is `QtScrcpy/devicehelper/AppCatalog.java`. Regenerate its bundled DEX after
+source changes using an Android SDK with API 28, build-tools 35.0.1 and JDK 11+:
+
+```sh
+python3 QtScrcpy/devicehelper/build.py --sdk /path/to/Android/Sdk
+```
+
+Normal desktop builds use the bundled DEX and do not require an Android SDK.
+
 ## Group control
 You can control all your phones at the same time.
 
