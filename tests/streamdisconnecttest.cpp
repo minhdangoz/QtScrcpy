@@ -12,7 +12,7 @@
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTimer>
-#include <QtEndian>
+#include <QDataStream>
 
 class StreamDisconnectTest : public QObject
 {
@@ -69,8 +69,11 @@ private slots:
     {
         QTest::addColumn<QByteArray>("payload");
         QTest::newRow("partial-header") << QByteArray(6, '\0');
-        QByteArray header(13, '\0');
-        qToBigEndian<quint32>(1024 * 1024, reinterpret_cast<uchar *>(header.data() + 8));
+        QByteArray header(8, '\0');
+        QDataStream metadata(&header, QIODevice::Append);
+        metadata.setByteOrder(QDataStream::BigEndian);
+        metadata << quint32(1024 * 1024);
+        header.append('\0');
         QTest::newRow("partial-body") << header;
     }
 
@@ -159,10 +162,11 @@ private slots:
             auto *peer = listener.nextPendingConnection();
             peers.append(peer);
             if (peers.size() == 1) {
-                QByteArray header(1 + 64 + 12, '\0');
+                QByteArray header(1 + 64, '\0');
                 header.replace(1, 4, "Test");
-                qToBigEndian<quint32>(64, reinterpret_cast<uchar *>(header.data() + 1 + 64 + 4));
-                qToBigEndian<quint32>(96, reinterpret_cast<uchar *>(header.data() + 1 + 64 + 8));
+                QDataStream metadata(&header, QIODevice::Append);
+                metadata.setByteOrder(QDataStream::BigEndian);
+                metadata << quint32(0) << quint32(64) << quint32(96);
                 peer->write(header.left(20));
                 QTimer::singleShot(30, peer, [peer, header]() { peer->write(header.mid(20)); });
             }
@@ -194,9 +198,10 @@ private slots:
         QTcpSocket video;
         video.connectToHost(QHostAddress::LocalHost, server.m_serverSocket.serverPort());
         QVERIFY(video.waitForConnected(1000));
-        QByteArray header(64 + 12, '\0');
-        qToBigEndian<quint32>(64, reinterpret_cast<uchar *>(header.data() + 64 + 4));
-        qToBigEndian<quint32>(96, reinterpret_cast<uchar *>(header.data() + 64 + 8));
+        QByteArray header(64, '\0');
+        QDataStream metadata(&header, QIODevice::Append);
+        metadata.setByteOrder(QDataStream::BigEndian);
+        metadata << quint32(0) << quint32(64) << quint32(96);
         video.write(header.left(20));
         QTest::qWait(50);
         QCOMPARE(started.count(), 0);
