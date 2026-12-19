@@ -1,9 +1,9 @@
 # QtScrcpy 
 
 [![Financial Contributors to Open Collective](https://opencollective.com/QtScrcpy/all/badge.svg?label=financial+contributors)](https://opencollective.com/QtScrcpy)
-![Windows](https://github.com/barry-ran/QtScrcpy/workflows/Windows/badge.svg)
-![MacOS](https://github.com/barry-ran/QtScrcpy/workflows/MacOS/badge.svg)
-![Ubuntu](https://github.com/barry-ran/QtScrcpy/workflows/Ubuntu/badge.svg)
+[![Build Release](https://github.com/minhdangoz/QtScrcpy/actions/workflows/build-release.yml/badge.svg)](https://github.com/minhdangoz/QtScrcpy/actions/workflows/build-release.yml)
+
+Release build and packaging instructions: [docs/BUILD.md](docs/BUILD.md).
 
 ![license](https://img.shields.io/badge/license-Apache2.0-blue.svg)
 ![release](https://img.shields.io/github/v/release/barry-ran/QtScrcpy.svg)
@@ -236,7 +236,7 @@ For users in other distros, you can use the prebuilt archives from Releases:
 
 - [`QtScrcpy`][github-download]
 
-or you can get it at [GitHub Actions](https://github.com/barry-ran/QtScrcpy/actions/workflows/ubuntu.yml), in branch `dev` and download the latest artifact.
+or you can get it at [GitHub Actions](https://github.com/minhdangoz/QtScrcpy/actions/workflows/build-release.yml), and download artifacts from the latest successful run.
 
 or you can [build it yourself](#Build) (not recommended, get it in Actions if you can)
 

@@ -27,7 +27,7 @@
 	<key>CFBundleVersion</key>
 	<string>${BUNDLE_VERSION}</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>10.10</string>
+	<string>${DEPLOYMENT_TARGET}</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string></string>
 	<key>NSHumanReadableCopyright</key>

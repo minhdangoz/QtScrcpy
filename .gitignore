@@ -10,7 +10,7 @@
 /server/gradlew.bat
 /server/local.properties
 /build/
-build-*
+/build-*
 *.DS_Store
 userdata.ini
 Info_Mac.plist
@@ -18,3 +18,11 @@ Info_Mac.plist
 /CMakeFiles
 /QtScrcpy/QtScrcpy_autogen
 /QtScrcpy/CMakeFiles
+/CMakeCache.txt
+/Makefile
+/cmake_install.cmake
+/QtScrcpy/Makefile
+/QtScrcpy/cmake_install.cmake
+/ci/build/
+/ci/__pycache__/
+/ci/tests/__pycache__/

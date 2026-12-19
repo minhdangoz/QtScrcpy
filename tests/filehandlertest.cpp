@@ -15,6 +15,13 @@
 #include <QtEndian>
 
 namespace {
+#ifdef Q_OS_WIN
+// A cold PowerShell archive probe can exceed QtTest's default five seconds.
+constexpr int operationTimeoutMs = 15000;
+#else
+constexpr int operationTimeoutMs = 5000;
+#endif
+
 QByteArray utf8Manifest(const QString &package)
 {
     const auto u16 = [](quint16 value) {
@@ -164,7 +171,7 @@ private slots:
             if (install) handler.onInstallApkRequest("DROP-SERIAL", path);
             else handler.onPushFileRequest("DROP-SERIAL", path, "/sdcard/" + name);
         });
-        QTRY_COMPARE(updates.count(), command == "push" ? 2 : 3);
+        QTRY_COMPARE_WITH_TIMEOUT(updates.count(), command == "push" ? 2 : 3, operationTimeoutMs);
         QCOMPARE(classifications, 1);
         QCOMPARE(updates.last().at(2).toInt(), 1);
 
@@ -195,7 +202,7 @@ private slots:
         FileHandler handler;
         QSignalSpy updates(&handler, &FileHandler::operationUpdated);
         handler.onInstallApkRequest("DROP-SERIAL", path);
-        QTRY_COMPARE(updates.count(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(updates.count(), 3, operationTimeoutMs);
         QCOMPARE(updates.last().at(2).toInt(), 2);
         QCOMPARE(calls(), QList<QStringList>({{"-s", "DROP-SERIAL", "shell", "am", "get-current-user"}}));
     }
@@ -221,7 +228,7 @@ private slots:
         FileHandler handler;
         QSignalSpy updates(&handler, &FileHandler::operationUpdated);
         handler.onInstallApkRequest("DROP-SERIAL", path);
-        QTRY_COMPARE(updates.count(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(updates.count(), 3, operationTimeoutMs);
         QCOMPARE(updates.last().at(2).toInt(), 1);
         QVERIFY(updates.last().at(1).toString().contains("Using version already on device"));
         QCOMPARE(calls().size(), 3);
@@ -255,7 +262,7 @@ private slots:
         FileHandler handler;
         QSignalSpy updates(&handler, &FileHandler::operationUpdated);
         handler.onInstallApkRequest("DROP-SERIAL", archive ? "missing.apks" : "missing.apk");
-        QTRY_COMPARE(updates.count(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(updates.count(), 2, operationTimeoutMs);
         QCOMPARE(updates.last().at(2).toInt(), 2);
         QCOMPARE(calls().size(), 1);
     }
@@ -295,7 +302,7 @@ private slots:
         FileHandler handler;
         QSignalSpy updates(&handler, &FileHandler::operationUpdated);
         handler.onInstallApkRequest("DROP-SERIAL", path);
-        QTRY_COMPARE(updates.count(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(updates.count(), 3, operationTimeoutMs);
         QCOMPARE(updates.last().at(2).toInt(), 2);
         QCOMPARE(calls().size(), commands);
     }
@@ -310,7 +317,7 @@ private slots:
             setState({{"user", user}});
             updates.clear();
             handler.onInstallApkRequest("DROP-SERIAL", path);
-            QTRY_COMPARE(updates.count(), 3);
+            QTRY_COMPARE_WITH_TIMEOUT(updates.count(), 3, operationTimeoutMs);
             QCOMPARE(updates.last().at(2).toInt(), 1);
             QCOMPARE(calls().last().mid(3, 3), QStringList({"-r", "--user", QString::number(user)}));
         }
@@ -327,7 +334,7 @@ private slots:
             if (status == 0 && message.contains("Android user 10")) setState({{"user", 0}, {"expectedUser", 10}});
         });
         handler.onInstallApkRequest("DROP-SERIAL", path);
-        QTRY_COMPARE(updates.count(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(updates.count(), 3, operationTimeoutMs);
         QCOMPARE(updates.last().at(2).toInt(), 1);
         QCOMPARE(calls().last().mid(3, 3), QStringList({"-r", "--user", "10"}));
     }
@@ -340,7 +347,7 @@ private slots:
         FileHandler handler;
         QSignalSpy updates(&handler, &FileHandler::operationUpdated);
         handler.onInstallApkRequest("DROP-SERIAL", path);
-        QTRY_COMPARE(updates.count(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(updates.count(), 3, operationTimeoutMs);
         QCOMPARE(updates.last().at(2).toInt(), 1);
         QCOMPARE(calls().last().at(2), QString("install"));
     }
@@ -354,7 +361,7 @@ private slots:
         FileHandler handler;
         QSignalSpy updates(&handler, &FileHandler::operationUpdated);
         handler.onInstallApkRequest("DROP-SERIAL", path);
-        QTRY_COMPARE(updates.count(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(updates.count(), 3, operationTimeoutMs);
         QCOMPARE(updates.last().at(2).toInt(), 1);
         QCOMPARE(calls().size(), 2);
         QCOMPARE(calls().last().mid(2, 4), QStringList({"install", "-r", "--user", "10"}));

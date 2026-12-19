@@ -143,13 +143,14 @@ private slots:
         int heartbeats = 0;
         QTimer heartbeat;
         connect(&heartbeat, &QTimer::timeout, [&]() { ++heartbeats; });
-        heartbeat.start(10);
+        heartbeat.start(50);
         QElapsedTimer elapsed;
         elapsed.start();
         QVERIFY(server.connectTo());
-        QTest::qWait(600);
+        QVERIFY2(elapsed.elapsed() < 250, "Starting a forward handshake blocked the UI thread");
+        // Assert event-loop progress without assuming the host's timer resolution.
+        QTRY_VERIFY_WITH_TIMEOUT(heartbeats >= 3, 600);
         QVERIFY(elapsed.elapsed() < 1000);
-        QVERIFY(heartbeats >= 20);
         server.stop();
     }
 
