@@ -1,120 +1,30 @@
 @echo off
-
-echo=
-echo=
-echo ---------------------------------------------------------------
-echo check ENV
-echo ---------------------------------------------------------------
-
-:: 从环境变量获取必要参数
-:: example: D:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\VC\Auxiliary\Build\vcvarsall.bat
-:: set vcvarsall="%ENV_VCVARSALL%"
-
-:: example: D:\Qt\Qt5.12.5\5.12.5
-:: echo ENV_VCVARSALL %ENV_VCVARSALL%
-echo ENV_QT_PATH %ENV_QT_PATH%
-
-:: 获取脚本绝对路径
-set script_path=%~dp0
-:: 进入脚本所在目录,因为这会影响脚本中执行的程序的工作目录
-set old_cd=%cd%
-cd /d %~dp0
-
-:: 启动参数声明
-set cpu_mode=x86
-set build_mode=RelWithDebInfo
-set errno=1
-
-echo=
-echo=
-echo ---------------------------------------------------------------
-echo check build param[Debug/Release/MinSizeRel/RelWithDebInfo]
-echo ---------------------------------------------------------------
-
-:: 编译参数检查
-if "%1"=="Debug" (    
-    goto build_mode_ok
+setlocal
+set "build_mode=%~1"
+if not defined build_mode set "build_mode=Release"
+if "%build_mode%"=="Release" goto mode_ok
+if "%build_mode%"=="Debug" goto mode_ok
+if "%build_mode%"=="MinSizeRel" goto mode_ok
+if "%build_mode%"=="RelWithDebInfo" goto mode_ok
+echo Unknown build mode: %build_mode%
+exit /b 1
+:mode_ok
+set "cpu_arch=%~2"
+if not defined cpu_arch set "cpu_arch=x64"
+if "%cpu_arch%"=="x64" (set "vs_arch=x64") else if "%cpu_arch%"=="x86" (set "vs_arch=Win32") else (exit /b 1)
+set "qt_root=%QT_ROOT_DIR%"
+if not defined qt_root (
+    if "%cpu_arch%"=="x64" (set "qt_root=%ENV_QT_PATH%\msvc2019_64") else (set "qt_root=%ENV_QT_PATH%\msvc2019")
 )
-if "%1"=="Release" (    
-    goto build_mode_ok
+if not exist "%qt_root%\lib\cmake" (
+    echo Qt not found: %qt_root%
+    exit /b 1
 )
-if "%1"=="MinSizeRel" (    
-    goto build_mode_ok
-)
-if "%1"=="RelWithDebInfo" (
-    goto build_mode_ok
-)
-echo error: unknown build mode -- %1
-goto return
-:build_mode_ok
-
-set build_mode=%1
-set cmake_vs_build_mode=Win32
-set qt_cmake_path=%ENV_QT_PATH%\msvc2019\lib\cmake\Qt5
-
-if /i "%2"=="x86" (
-    set cpu_mode=x86
-    set cmake_vs_build_mode=Win32
-    set qt_cmake_path=%ENV_QT_PATH%\msvc2019\lib\cmake\Qt5
-)
-if /i "%2"=="x64" (
-    set cpu_mode=x64
-    set cmake_vs_build_mode=x64
-    set qt_cmake_path=%ENV_QT_PATH%\msvc2019_64\lib\cmake\Qt5
-)
-
-:: 提示
-echo current build mode: %build_mode% %cpu_mode%
-echo qt cmake path: %qt_cmake_path%
-
-echo=
-echo=
-echo ---------------------------------------------------------------
-echo begin cmake build
-echo ---------------------------------------------------------------
-
-:: 删除输出目录
-set output_path=%script_path%..\..\output
-if exist %output_path% (          
-    rmdir /q /s %output_path%
-)
-
-:: 清理源目录中的CMake缓存文件
-cd %script_path%..\..
-if exist CMakeCache.txt del /F CMakeCache.txt
-if exist CMakeFiles rd /S /Q CMakeFiles
-
-:: 删除临时目录
-set temp_path=%script_path%..\build_temp
-if exist %temp_path% (          
-    rmdir /q /s %temp_path%
-)
-md %temp_path%
-cd %temp_path%
-
-set cmake_params=-DCMAKE_PREFIX_PATH=%qt_cmake_path% -DCMAKE_BUILD_TYPE=%build_mode% -G "Visual Studio 17 2022" -A %cmake_vs_build_mode%
-echo cmake params: %cmake_params%
-
-cmake %cmake_params% ../..
-if not %errorlevel%==0 (
-    echo "cmake failed"
-    goto return
-)
-
-cmake --build . --config %build_mode% -j8
-if not %errorlevel%==0 (
-    echo "cmake build failed"
-    goto return
-)
-
-echo=
-echo=
-echo ---------------------------------------------------------------
-echo finish!!!
-echo ---------------------------------------------------------------
-
-set errno=0
-
-:return
-cd %old_cd%
-exit /B %errno%
+set "project_root=%~dp0..\.."
+set "build_dir=%QTSCRCPY_BUILD_DIR%"
+if not defined build_dir set "build_dir=%project_root%\build\win-%cpu_arch%-%build_mode%"
+if not defined CMAKE_BUILD_PARALLEL_LEVEL set "CMAKE_BUILD_PARALLEL_LEVEL=4"
+cmake -S "%project_root%" -B "%build_dir%" -G "Visual Studio 17 2022" -A %vs_arch% "-DCMAKE_PREFIX_PATH=%qt_root%" "-DCMAKE_BUILD_TYPE=%build_mode%" "-DQTSCRCPY_BUILD_TESTS=%QTSCRCPY_BUILD_TESTS%"
+if errorlevel 1 exit /b 1
+cmake --build "%build_dir%" --config "%build_mode%" --parallel %CMAKE_BUILD_PARALLEL_LEVEL%
+exit /b %errorlevel%
