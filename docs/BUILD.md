@@ -14,6 +14,7 @@ All jobs build **Release**, run CTest, and upload the packaged file. A `v*` tag
 also uploads all five packages and `SHA256SUMS` to a draft GitHub release, only
 after every build succeeds. Review the draft before publishing. macOS bundles
 are ad-hoc signed, without Apple Developer ID signing or notarization.
+The minimum macOS version is 10.15 for Intel and 11.0 for Apple Silicon.
 
 Initialize dependencies with `git submodule update --init --recursive`.
 Set `QT_ROOT_DIR` to the Qt kit directory containing `bin` and `lib/cmake`.
@@ -47,6 +48,8 @@ variables. Packaging fails if deployment fails; choose a fresh destination for
 Windows/macOS staging. Linux packaging requires `curl`, ImageMagick, `patchelf`,
 and network access to linuxdeploy's continuous tools; it uses extraction mode
 and does not require FUSE or a privileged container.
+Use the official Qt kit from the CI matrix for AppImage packaging. Deepin's
+system Qt adds nested plugin directories that linuxdeploy-plugin-qt cannot scan.
 
 `python ci/generate-version.py` uses the current release tag, then the nearest
 reachable `vMAJOR.MINOR.PATCH` tag, then the checked-in `QtScrcpy/appversion`.

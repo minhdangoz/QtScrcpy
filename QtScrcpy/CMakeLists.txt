@@ -349,6 +349,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(INFO_PLIST_FILE "${CMAKE_CURRENT_BINARY_DIR}/Info_Mac.plist")
     file(READ "${INFO_PLIST_TEMPLATE_FILE}" plist_contents)
     string(REPLACE "\${BUNDLE_VERSION}" "${PROJECT_VERSION}" plist_contents ${plist_contents})
+    set(DEPLOYMENT_TARGET "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    if(NOT DEPLOYMENT_TARGET)
+        set(DEPLOYMENT_TARGET "10.15")
+    endif()
+    string(REPLACE "\${DEPLOYMENT_TARGET}" "${DEPLOYMENT_TARGET}" plist_contents "${plist_contents}")
     file(WRITE ${INFO_PLIST_FILE} ${plist_contents})
     set_target_properties(${PROJECT_NAME} PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${INFO_PLIST_FILE}"
