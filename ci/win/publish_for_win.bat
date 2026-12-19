@@ -16,7 +16,7 @@ set "release_path=%project_root%\output\%cpu_arch%\%build_mode%"
 if not exist "%release_path%\QtScrcpy.exe" exit /b 1
 set "vswhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%vswhere%" exit /b 1
-for /f "usebackq tokens=*" %%I in (`"%vswhere%" -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "vs_install=%%I"
+for /f "usebackq tokens=*" %%I in (`call "%vswhere%" -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "vs_install=%%I"
 if not defined vs_install exit /b 1
 call "%vs_install%\VC\Auxiliary\Build\vcvarsall.bat" %cpu_arch%
 if errorlevel 1 exit /b 1

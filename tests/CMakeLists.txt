@@ -31,7 +31,7 @@ target_include_directories(device_management_test PRIVATE
 target_link_libraries(device_management_test PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Test)
 target_compile_definitions(device_management_test PRIVATE FAKE_ADB_PATH="$<TARGET_FILE:qtscrcpy_fake_adb>")
 add_dependencies(device_management_test qtscrcpy_fake_adb)
-add_test(NAME device_management COMMAND device_management_test -o -,txt)
+add_test(NAME device_management COMMAND device_management_test -o -,txt -o "${CMAKE_CURRENT_BINARY_DIR}/device_management.txt,txt")
 set_tests_properties(device_management PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 if(WIN32)
     # Qt 5's Windows QMessageBox accesses native window handles in showEvent;
@@ -58,7 +58,7 @@ target_link_libraries(file_handler_test PRIVATE Qt${QT_VERSION_MAJOR}::Core Qt${
 target_compile_definitions(file_handler_test PRIVATE FAKE_ADB_PATH="$<TARGET_FILE:qtscrcpy_fake_adb>")
 target_compile_definitions(file_handler_test PRIVATE TEST_APK_PATH="${CMAKE_SOURCE_DIR}/QtScrcpy/sndcpy/sndcpy.apk")
 add_dependencies(file_handler_test qtscrcpy_fake_adb)
-add_test(NAME file_handler COMMAND file_handler_test -o -,txt)
+add_test(NAME file_handler COMMAND file_handler_test -o -,txt -o "${CMAKE_CURRENT_BINARY_DIR}/file_handler.txt,txt")
 set_tests_properties(file_handler PROPERTIES TIMEOUT 30)
 if(WIN32)
     # Archive cases start native PowerShell processes, which are slower than unzip.
@@ -75,7 +75,7 @@ target_include_directories(stream_disconnect_test PRIVATE
     ../QtScrcpy/QtScrcpyCore/src/third_party/ffmpeg/include
 )
 target_link_libraries(stream_disconnect_test PRIVATE QtScrcpyCore Qt${QT_VERSION_MAJOR}::Gui Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Network)
-add_test(NAME stream_disconnect COMMAND stream_disconnect_test -o -,txt)
+add_test(NAME stream_disconnect COMMAND stream_disconnect_test -o -,txt -o "${CMAKE_CURRENT_BINARY_DIR}/stream_disconnect.txt,txt")
 set_tests_properties(stream_disconnect PROPERTIES TIMEOUT 15)
 
 # Exercise the actual main-window selection and panel lifecycle on the desktop target.
