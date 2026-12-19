@@ -91,6 +91,8 @@ jobs:
             libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libasound2-dev \
             libpulse-dev libegl1-mesa-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 \
+            libxcb-shape0 libxcb-randr0 libxcb-sync1 libxcb-xfixes0 \
+            libxcb-render0 libxcb-shm0 libxcb-util1 libxcb-glx0 \
             imagemagick patchelf zip unzip
       - name: Install Windows archive test tools
         if: runner.os == 'Windows'

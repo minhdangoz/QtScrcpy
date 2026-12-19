@@ -1,8 +1,8 @@
 # QtScrcpy
 
-![Windows](https://github.com/barry-ran/QtScrcpy/workflows/Windows/badge.svg)
-![MacOS](https://github.com/barry-ran/QtScrcpy/workflows/MacOS/badge.svg)
-![Ubuntu](https://github.com/barry-ran/QtScrcpy/workflows/Ubuntu/badge.svg)
+[![Build Release](https://github.com/minhdangoz/QtScrcpy/actions/workflows/build-release.yml/badge.svg)](https://github.com/minhdangoz/QtScrcpy/actions/workflows/build-release.yml)
+
+Release build and packaging instructions: [docs/BUILD.md](docs/BUILD.md).
 
 ![license](https://img.shields.io/badge/license-Apache2.0-blue.svg)
 ![release](https://img.shields.io/github/v/release/barry-ran/QtScrcpy.svg)
@@ -164,7 +164,7 @@ Mac OS 平台，你可以直接使用我编译好的可执行程序:
 
 - [国外下载][github-download]
 
-你也可以从 [GitHub Actions](https://github.com/UjhhgtgTeams/QtScrcpy/actions/workflows/ubuntu.yml) 获取最新的自动编译好的软件
+你也可以从 [GitHub Actions](https://github.com/minhdangoz/QtScrcpy/actions/workflows/build-release.yml) 获取最新的自动编译好的软件
 
 当然，你也可以[自己编译](##编译)（不推荐，需要准备环境）
 
