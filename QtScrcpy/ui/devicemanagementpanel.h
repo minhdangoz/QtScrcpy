@@ -2,7 +2,8 @@
 #define DEVICEMANAGEMENTPANEL_H
 
 #include <QDialog>
-#include <QIcon>
+#include <QCache>
+#include <QImage>
 #include <QStringList>
 #include <QTemporaryFile>
 #include <QTimer>
@@ -27,6 +28,9 @@ public:
     ~DeviceManagementPanel() override;
     void setDeviceAvailable(bool available);
 
+signals:
+    void operationUpdated(const QString &message, int state);
+
 private:
     enum class Operation { None, CurrentUser, PushCatalog, QueryCatalog, Launch, Clear };
     struct AppEntry {
@@ -34,11 +38,16 @@ private:
         QString label;
         QString component;
         QString category;
-        QIcon icon;
+        QImage image;
         bool system = false;
         bool tv = false;
     };
+    struct CatalogResult {
+        QVector<AppEntry> entries;
+        QString error;
+    };
 
+    void loadApps(bool useCache);
     void refreshApps();
     void openApp();
     void clearAppData();
@@ -50,7 +59,12 @@ private:
     void updateActions();
     void finish(const QString &message, bool error = false);
     QString selectedPackage() const;
-    bool parseCatalog(const QString &output, QString &error);
+    static CatalogResult parseCatalog(const QString &output, int userId);
+    void parseCatalogInBackground(const QString &output);
+    void completeCatalogLoad(bool fromCache = false);
+    void invalidateCatalogCache();
+    QString catalogCacheKey() const;
+    static QCache<QString, QVector<AppEntry>> &catalogCache();
 
     const QString m_serial;
     qsc::AdbProcess m_adb;
@@ -61,6 +75,7 @@ private:
     bool m_deviceAvailable = true;
     bool m_loaded = false;
     bool m_connectionChangedDuringLoad = false;
+    bool m_useCachedCatalog = false;
     int m_userId = -1;
     QString m_actionPackage;
     QVector<AppEntry> m_catalog;
@@ -69,6 +84,7 @@ private:
     QLabel *m_deviceLabel;
     QLabel *m_deviceState;
     QLineEdit *m_search;
+    QComboBox *m_scopeFilter;
     QComboBox *m_typeFilter;
     QPushButton *m_refreshButton;
     QPushButton *m_openButton;

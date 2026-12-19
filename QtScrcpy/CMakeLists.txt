@@ -179,6 +179,8 @@ set(QC_UI_SOURCES
     ui/dialog.cpp
     ui/dialog.h
     ui/dialog.ui
+    ui/notificationpanel.h
+    ui/notificationpanel.cpp
     ui/devicemanagementpanel.h
     ui/devicemanagementpanel.cpp
     render/qyuvopenglwidget.h

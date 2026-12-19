@@ -1,5 +1,7 @@
 #include "dialog.h"
 #include "devicemanagementpanel.h"
+#include "notificationpanel.h"
+#include "config.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -17,6 +19,8 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QTimer>
+#include <QSettings>
+#include <QVBoxLayout>
 
 class DeviceDialogTest : public QObject
 {
@@ -48,6 +52,10 @@ private slots:
     void initTestCase()
     {
         QVERIFY(m_directory.isValid());
+        // Existing installs may have persisted the old screen-off choice.
+        QSettings settings(m_directory.filePath("userdata.ini"), QSettings::IniFormat);
+        settings.setValue("common/AutoOffScreen", true);
+        settings.sync();
         m_statePath = m_directory.filePath("state.json");
         qputenv("QTSCRCPY_ADB_PATH", QByteArray(FAKE_ADB_PATH));
         qputenv("QTSCRCPY_TEST_STATE", m_statePath.toUtf8());
@@ -72,6 +80,58 @@ private slots:
         m_dialog = nullptr;
     }
 
+    void screenOffMigrationPreservesLaterOptIn()
+    {
+        QVERIFY(!m_dialog->findChild<QCheckBox *>("closeScreenCheck")->isChecked());
+        auto config = Config::getInstance().getUserBootConfig();
+        QVERIFY(!config.autoOffScreen);
+        config.autoOffScreen = true;
+        Config::getInstance().setUserBootConfig(config);
+        QVERIFY(Config::getInstance().getUserBootConfig().autoOffScreen);
+        config.autoOffScreen = false;
+        Config::getInstance().setUserBootConfig(config);
+        QSettings settings(m_directory.filePath("userdata.ini"), QSettings::IniFormat);
+        QVERIFY(settings.value("common/ScreenOffDefaultMigrated").toBool());
+    }
+
+    void notificationsStayBoundedAndSynchronizeAcrossWindows()
+    {
+        auto &center = NotificationCenter::instance();
+        const auto previous = center.entries();
+        for (const auto &entry : previous) center.dismiss(entry.id);
+        auto *mainPanel = m_dialog->findChild<NotificationPanel *>();
+        QVERIFY(mainPanel->isHidden());
+        QWidget mirror;
+        mirror.resize(320, 480);
+        NotificationPanel overlay(&mirror, true);
+        for (int i = 0; i < 5; ++i) center.post(QString::number(i), QString("SERIAL-A: file%1.apk").arg(i), NotificationCenter::Running);
+        QCOMPARE(center.entries().size(), 3);
+        QCOMPARE(center.entries().first().id, QString("4"));
+        QCOMPARE(mainPanel->layout()->count(), 3);
+        QCOMPARE(overlay.layout()->count(), 3);
+        QVERIFY(!mainPanel->isHidden());
+        center.post("3", "SERIAL-B: <b>install failed</b>", NotificationCenter::Error);
+        QCOMPARE(center.entries().size(), 3);
+        QCOMPARE(center.entries().first().id, QString("3"));
+        QCOMPARE(center.entries().first().state, int(NotificationCenter::Error));
+        const auto labels = overlay.findChildren<QLabel *>("notificationMessage");
+        bool sawPlainText = false;
+        for (const auto *label : labels) {
+            if (label->text().contains("<b>install failed</b>")) {
+                QCOMPARE(label->textFormat(), Qt::PlainText);
+                sawPlainText = true;
+            }
+        }
+        QVERIFY(sawPlainText);
+        center.dismiss("3");
+        QCOMPARE(mainPanel->layout()->count(), 2);
+        QCOMPARE(overlay.layout()->count(), 2);
+        const auto remaining = center.entries();
+        for (const auto &entry : remaining) center.dismiss(entry.id);
+        QVERIFY(mainPanel->isHidden());
+        QVERIFY(overlay.isHidden());
+    }
+
     void selectionSurvivesReorderAndPanelsRemainPinned()
     {
         m_devices->setCurrentRow(1);
@@ -80,7 +140,7 @@ private slots:
         auto panels = m_dialog->findChildren<DeviceManagementPanel *>();
         QCOMPARE(panels.size(), 1);
         QPointer<DeviceManagementPanel> panelB = panels.first();
-        QTRY_COMPARE(panelB->findChild<QTableWidget *>("appTable")->rowCount(), 5);
+        QTRY_COMPARE(panelB->findChild<QTableWidget *>("appTable")->rowCount(), 7);
 
         setDevices({"SERIAL-B", "SERIAL-A"});
         refresh();

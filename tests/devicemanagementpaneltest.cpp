@@ -40,10 +40,10 @@ private:
         file.write(QJsonDocument(QJsonObject{{"scenario", scenario}, {"user", user}}).toJson());
     }
 
-    void createPanel(const QString &scenario = QString())
+    void createPanel(const QString &scenario = QString(), const QString &serial = QStringLiteral("TEST-SERIAL"), int user = 10)
     {
-        state(scenario);
-        m_panel.reset(new DeviceManagementPanel("TEST-SERIAL"));
+        state(scenario, user);
+        m_panel.reset(new DeviceManagementPanel(serial));
         m_table = m_panel->findChild<QTableWidget *>("appTable");
         m_refresh = m_panel->findChild<QPushButton *>("refreshAppsButton");
         m_open = m_panel->findChild<QPushButton *>("openAppButton");
@@ -80,14 +80,15 @@ private:
         return result;
     }
 
-    void answerConfirmation(QMessageBox::StandardButton answer, bool disconnect = false)
+    void answerConfirmation(QMessageBox::StandardButton answer, bool disconnect = false,
+                            const QString &package = QStringLiteral("com.example.alpha"))
     {
-        QTimer::singleShot(0, m_panel.get(), [this, answer, disconnect]() {
+        QTimer::singleShot(0, m_panel.get(), [this, answer, disconnect, package]() {
             auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
             if (!box) {
                 qFatal("Clear data confirmation was not shown");
             }
-            if (!box->text().contains("TEST-SERIAL") || !box->text().contains("com.example.alpha")
+            if (!box->text().contains("TEST-SERIAL") || !box->text().contains(package)
                     || !box->text().contains("10") || box->defaultButton() != box->button(QMessageBox::Cancel)) {
                 qFatal("Clear data confirmation did not identify the target or default to Cancel");
             }
@@ -115,6 +116,10 @@ private slots:
 
     void cleanup()
     {
+        // Keep session-cache tests isolated while allowing reopen within one test.
+        if (m_panel) {
+            m_panel->setDeviceAvailable(false);
+        }
         m_panel.reset();
         QFile::remove(m_statePath + ".log");
         // Also restore after an assertion failure in the missing-binary test.
@@ -126,7 +131,7 @@ private slots:
     void chunkedOutputAndUserScope()
     {
         createPanel("chunked");
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(m_status->text().startsWith("Apps loaded"));
         QVERIFY(m_panel->findChild<QLabel *>("deviceLabel")->text().contains("Android user: 10"));
         QCOMPARE(commands().size(), 3);
@@ -134,7 +139,7 @@ private slots:
             QCOMPARE(command.mid(0, 2), QStringList({"-s", "TEST-SERIAL"}));
             QVERIFY(!command.contains("packages"));
             if (command.contains("com.qtscrcpy.AppCatalog")) {
-                QCOMPARE(command.last(), QString("10"));
+                QCOMPARE(command.mid(6), QStringList({"com.qtscrcpy.AppCatalog", "10", "all"}));
             }
         }
     }
@@ -142,7 +147,7 @@ private slots:
     void filterSortAndHiddenSelection()
     {
         createPanel();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         QVERIFY(m_open->isEnabled());
         auto *filter = m_panel->findChild<QComboBox *>("appTypeFilter");
@@ -155,7 +160,8 @@ private slots:
         m_table->sortItems(0, Qt::DescendingOrder);
         QCOMPARE(count->text(), QString("2 / 5 apps"));
         for (int row = 0; row < m_table->rowCount(); ++row) {
-            QCOMPARE(!m_table->isRowHidden(row), m_table->item(row, 1)->text() == "System");
+            QCOMPARE(!m_table->isRowHidden(row), m_table->item(row, 1)->text() == "System"
+                     && m_table->item(row, 2)->text() != "None");
         }
         filter->setCurrentIndex(1);
         search->setText("ALPHA");
@@ -167,7 +173,7 @@ private slots:
     void appNamesIconsAndLauncherBadges()
     {
         createPanel();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         const auto *app = m_table->item(m_table->currentRow(), 0);
         QCOMPARE(app->text(), QString("Alpha Notes"));
@@ -193,7 +199,7 @@ private slots:
     void utf8LabelsAcrossAdbChunks()
     {
         createPanel("chunked-unicode");
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         QCOMPARE(m_table->item(m_table->currentRow(), 0)->text(), QString::fromUtf8("Ghi ch\xC3\xBA \xF0\x9F\x93\xB1"));
     }
@@ -210,7 +216,7 @@ private slots:
     {
         QFETCH(QString, scenario);
         createPanel(scenario);
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         const QImage image = m_table->item(m_table->currentRow(), 0)->icon().pixmap(96, 96).toImage();
         QVERIFY(!image.isNull());
@@ -229,7 +235,7 @@ private slots:
     {
         QFETCH(QString, scenario);
         createPanel(scenario);
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         if (scenario == "empty-label") {
             QCOMPARE(m_table->item(m_table->currentRow(), 0)->text(), QString("com.example.alpha"));
@@ -249,7 +255,7 @@ private slots:
         QFETCH(QString, package);
         QFETCH(QString, category);
         createPanel();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select(package));
         m_open->click();
         QVERIFY(!m_open->isEnabled());
@@ -268,7 +274,8 @@ private slots:
     void nonLaunchablePackagesAreExcluded()
     {
         createPanel();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QCOMPARE(m_panel->findChild<QComboBox *>("appScopeFilter")->currentData().toBool(), false);
         QVERIFY(!select("com.example.service"));
         QVERIFY(!select("android"));
         for (const auto &command : commands()) {
@@ -277,10 +284,155 @@ private slots:
         }
     }
 
+    void allPackagesAndReturnToLaunchableApps()
+    {
+        createPanel();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        auto *scope = m_panel->findChild<QComboBox *>("appScopeFilter");
+        const int initialCommands = commands().size();
+        scope->setCurrentIndex(1);
+        QVERIFY(scope->isEnabled());
+        QCOMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().size(), initialCommands);
+        QCOMPARE(commands().last().mid(6), QStringList({"com.qtscrcpy.AppCatalog", "10", "all"}));
+        QCOMPARE(m_panel->findChild<QLabel *>("appCount")->text(), QString("7 / 7 packages"));
+        QVERIFY(select("com.example.service"));
+        QCOMPARE(m_table->item(m_table->currentRow(), 2)->text(), QString("None"));
+        QVERIFY(!m_open->isEnabled());
+        QVERIFY(m_clear->isEnabled());
+        // Double-click is connected directly to openApp, bypassing the disabled button.
+        const int commandCount = commands().size();
+        QVERIFY(QMetaObject::invokeMethod(m_table, "cellDoubleClicked", Qt::DirectConnection,
+                                         Q_ARG(int, m_table->currentRow()), Q_ARG(int, 0)));
+        QCOMPARE(commands().size(), commandCount);
+        answerConfirmation(QMessageBox::Yes, false, "com.example.service");
+        m_clear->click();
+        QTRY_VERIFY(m_status->text().startsWith("Data cleared"));
+        QCOMPARE(commands().last(), QStringList({"-s", "TEST-SERIAL", "shell", "pm", "clear", "--user", "10", "com.example.service"}));
+        auto *search = m_panel->findChild<QLineEdit *>("appSearch");
+        search->setText("service");
+        QCOMPARE(m_panel->findChild<QLabel *>("appCount")->text(), QString("1 / 7 packages"));
+        search->clear();
+        auto *type = m_panel->findChild<QComboBox *>("appTypeFilter");
+        type->setCurrentIndex(2);
+        QVERIFY(select("android"));
+        QVERIFY(!select("com.example.service"));
+        QCOMPARE(m_panel->findChild<QLabel *>("appCount")->text(), QString("3 / 7 packages"));
+        type->setCurrentIndex(0);
+        QVERIFY(select("com.example.alpha"));
+        QVERIFY(m_open->isEnabled());
+        scope->setCurrentIndex(0);
+        QCOMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().size(), initialCommands + 1); // Only the explicit clear-data action.
+        QCOMPARE(m_panel->findChild<QLabel *>("appCount")->text(), QString("5 / 5 apps"));
+        QVERIFY(!select("com.example.service"));
+        QVERIFY(!select("android"));
+    }
+
+    void reopenedPanelUsesCacheAndRefreshReplacesIt()
+    {
+        createPanel();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().size(), 3);
+        m_panel.reset();
+        createPanel();
+        QTRY_VERIFY(m_status->text().startsWith("Apps loaded from cache"));
+        QCOMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().size(), 4);
+        QCOMPARE(commands().last(), QStringList({"-s", "TEST-SERIAL", "shell", "am", "get-current-user"}));
+        auto *scope = m_panel->findChild<QComboBox *>("appScopeFilter");
+        scope->setCurrentIndex(1);
+        m_table->sortItems(0, Qt::DescendingOrder);
+        m_panel->findChild<QLineEdit *>("appSearch")->setText("service");
+        QVERIFY(select("com.example.service"));
+        QCOMPARE(commands().size(), 4);
+        state("package-installed");
+        m_refresh->click();
+        // Keep browsing the existing cache while the replacement loads.
+        QCOMPARE(m_table->rowCount(), 7);
+        QVERIFY(m_table->isEnabled());
+        QVERIFY(scope->isEnabled());
+        QVERIFY(!m_open->isEnabled());
+        QVERIFY(!m_clear->isEnabled());
+        QTRY_COMPARE(m_table->rowCount(), 8);
+        QTRY_VERIFY(m_refresh->isEnabled());
+        QCOMPARE(commands().size(), 7);
+        m_panel->findChild<QLineEdit *>("appSearch")->clear();
+        QVERIFY(select("com.example.new"));
+        m_panel.reset();
+        createPanel();
+        QTRY_VERIFY(m_status->text().startsWith("Apps loaded from cache"));
+        QCOMPARE(m_table->rowCount(), 8);
+        QCOMPARE(commands().size(), 8);
+        QVERIFY(select("com.example.new"));
+    }
+
+    void cacheIsScopedToAndroidUser()
+    {
+        createPanel();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        m_panel.reset();
+        createPanel(QString(), "TEST-SERIAL", 11);
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().size(), 6);
+        QVERIFY(m_panel->findChild<QLabel *>("deviceLabel")->text().contains("Android user: 11"));
+        QCOMPARE(commands().last().mid(6), QStringList({"com.qtscrcpy.AppCatalog", "11", "all"}));
+    }
+
+    void cacheIsScopedToDevice()
+    {
+        createPanel();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        m_panel.reset();
+        createPanel(QString(), "OTHER-SERIAL");
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().size(), 6);
+        QCOMPARE(commands().last().mid(0, 2), QStringList({"-s", "OTHER-SERIAL"}));
+        m_panel->setDeviceAvailable(false);
+        m_panel.reset();
+        createPanel();
+        QTRY_VERIFY(m_status->text().startsWith("Apps loaded from cache"));
+        QCOMPARE(commands().size(), 7);
+    }
+
+    void reconnectInvalidatesReopenCache()
+    {
+        createPanel();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        m_panel->setDeviceAvailable(false);
+        m_panel->setDeviceAvailable(true);
+        m_panel.reset();
+        createPanel();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().size(), 6);
+        QVERIFY(!m_status->text().contains("from cache"));
+    }
+
+    void allPackagesRejectInvalidLaunchers_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        for (const auto &name : {"missing-component", "missing-category", "foreign-component", "invalid-category", "invalid-package"}) {
+            QTest::newRow(name) << QString::fromLatin1(name);
+        }
+    }
+
+    void allPackagesRejectInvalidLaunchers()
+    {
+        QFETCH(QString, scenario);
+        createPanel();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        state(scenario);
+        m_refresh->click();
+        QTRY_VERIFY(m_status->text().startsWith("Error:"));
+        QCOMPARE(m_table->rowCount(), 7); // Failed refresh preserves the previous snapshot.
+        QVERIFY(!m_open->isEnabled());
+        QVERIFY(!m_clear->isEnabled());
+    }
+
     void semanticLaunchError()
     {
         createPanel("launch-error");
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         m_open->click();
         QTRY_VERIFY(m_status->text().contains("Could not open"));
@@ -304,7 +456,7 @@ private slots:
         QFETCH(bool, confirm);
         QFETCH(bool, disconnect);
         createPanel(scenario);
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         answerConfirmation(confirm ? QMessageBox::Yes : QMessageBox::Cancel, disconnect);
         m_clear->click();
@@ -335,7 +487,8 @@ private slots:
         QVERIFY(m_refresh->isEnabled());
         state("");
         m_refresh->click();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_VERIFY(m_refresh->isEnabled());
+        QTRY_COMPARE(m_table->rowCount(), 7);
     }
 
     void emptyList()
@@ -350,7 +503,7 @@ private slots:
     void reconnectRequiresRefresh()
     {
         createPanel();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         m_panel->setDeviceAvailable(false);
         QVERIFY(!m_open->isEnabled());
@@ -359,7 +512,8 @@ private slots:
         QVERIFY(!m_clear->isEnabled());
         state("", 11);
         m_refresh->click();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_VERIFY(m_refresh->isEnabled());
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(m_panel->findChild<QLabel *>("deviceLabel")->text().contains("Android user: 11"));
         QVERIFY(select("com.example.alpha"));
         QVERIFY(m_open->isEnabled());
@@ -374,7 +528,8 @@ private slots:
         QVERIFY(m_refresh->isEnabled());
         state("");
         m_refresh->click();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_VERIFY(m_refresh->isEnabled());
+        QTRY_COMPARE(m_table->rowCount(), 7);
     }
 
     void reconnectDuringLoadRequiresAnotherRefresh()
@@ -383,14 +538,15 @@ private slots:
         QTRY_COMPARE(commands().size(), 1);
         m_panel->setDeviceAvailable(false);
         m_panel->setDeviceAvailable(true);
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(m_status->text().contains("connection changed"));
         QVERIFY(select("com.example.alpha"));
         QVERIFY(!m_open->isEnabled());
         QVERIFY(!m_clear->isEnabled());
         state("");
         m_refresh->click();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_VERIFY(m_refresh->isEnabled());
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(select("com.example.alpha"));
         QVERIFY(m_open->isEnabled());
     }
@@ -399,14 +555,15 @@ private slots:
     {
         // Prime the shared ADB path cache, then simulate removal of the configured binary.
         createPanel();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(QFile::rename(m_adbPath, m_adbPath + ".hidden"));
         m_refresh->click();
         QTRY_VERIFY(m_status->text().contains("could not be started"));
         QVERIFY(!m_open->isEnabled());
         QVERIFY(QFile::rename(m_adbPath + ".hidden", m_adbPath));
         m_refresh->click();
-        QTRY_COMPARE(m_table->rowCount(), 5);
+        QTRY_VERIFY(m_refresh->isEnabled());
+        QTRY_COMPARE(m_table->rowCount(), 7);
     }
 
     void closeWhileLoading()

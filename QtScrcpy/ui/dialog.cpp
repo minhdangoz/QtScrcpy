@@ -9,10 +9,13 @@
 #include <QTabWidget>
 #include <QTime>
 #include <QTimer>
+#include <QUuid>
+#include <QVBoxLayout>
 
 #include "config.h"
 #include "dialog.h"
 #include "devicemanagementpanel.h"
+#include "notificationpanel.h"
 #include "ui_dialog.h"
 #include "videoform.h"
 #include "../groupcontroller/groupcontroller.h"
@@ -119,12 +122,17 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     ui->setupUi(this);
     initUI();
 
+    connect(&m_audioOutput, &AudioOutput::operationUpdated, this, [](const QString &id, const QString &message, int state) {
+        NotificationCenter::instance().post(id, message, state);
+    });
     updateBootConfig(true);
 
     on_useSingleModeCheck_clicked();
     on_updateDevice_clicked();
 
-    connect(&m_autoUpdatetimer, &QTimer::timeout, this, &Dialog::on_updateDevice_clicked);
+    connect(&m_autoUpdatetimer, &QTimer::timeout, this, [this]() {
+        if (!m_adb.isRuning()) on_updateDevice_clicked();
+    });
     if (ui->autoUpdatecheckBox->isChecked()) {
         m_autoUpdatetimer.start(5000);
     }
@@ -133,6 +141,31 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
         QString log = "";
         bool newLine = true;
         QStringList args = m_adb.arguments();
+        const bool discovery = args.contains("devices");
+        const QString action = args.contains("connect") ? tr("Connect over Wi-Fi")
+                             : args.contains("disconnect") ? tr("Disconnect Wi-Fi")
+                             : args.contains("tcpip") ? tr("Enable wireless ADB")
+                             : (args.contains("wlan0") || args.contains("ip -o a")) ? tr("Find device IP")
+                             : discovery ? tr("Find devices") : tr("ADB command: %1").arg(args.join(' '));
+        if (!discovery && processResult == qsc::AdbProcess::AER_SUCCESS_START) {
+            m_adbNotificationId = QUuid::createUuid().toString();
+            NotificationCenter::instance().post(m_adbNotificationId, action, NotificationCenter::Running);
+        } else if (processResult != qsc::AdbProcess::AER_SUCCESS_START) {
+            const bool ok = processResult == qsc::AdbProcess::AER_SUCCESS_EXEC;
+            const QString output = (m_adb.getStdOut() + "\n" + m_adb.getErrorOut()).trimmed();
+            // adb connect can exit with code zero even when the connection fails.
+            const bool connectionFailed = args.contains("connect") &&
+                    (output.contains("failed to", Qt::CaseInsensitive) || output.contains("cannot connect", Qt::CaseInsensitive)
+                     || output.contains("unable to connect", Qt::CaseInsensitive));
+            if (!discovery || !ok) {
+                NotificationCenter::instance().post(discovery ? "adb-discovery" : m_adbNotificationId,
+                    tr("%1: %2").arg(action, output.isEmpty() ? (ok ? tr("Command finished") : tr("Could not run command; check ADB and device connection.")) : output.left(500)),
+                    ok && !connectionFailed ? NotificationCenter::Success : NotificationCenter::Error);
+            } else {
+                NotificationCenter::instance().dismiss("adb-discovery");
+            }
+            m_adbNotificationId.clear();
+        }
 
         switch (processResult) {
         case qsc::AdbProcess::AER_ERROR_START:
@@ -273,10 +306,12 @@ void Dialog::initUI()
     ui->usbConnectBtn->setToolTip(tr("Stop all current mirrors, then mirror the first USB device"));
     ui->wifiConnectBtn->setToolTip(tr("Start mirroring every connected device"));
     ui->outEdit->document()->setMaximumBlockCount(1200);
+    ui->mainLayout->insertWidget(1, new NotificationPanel(this));
     m_discoveryTimeout.setParent(this);
     m_discoveryTimeout.setObjectName("discoveryTimeout");
     m_discoveryTimeout.setSingleShot(true);
     connect(&m_discoveryTimeout, &QTimer::timeout, this, [this]() {
+        NotificationCenter::instance().post("adb-discovery", tr("Device discovery timed out. Check ADB and refresh."), NotificationCenter::Error);
         outLog(tr("Device discovery timed out. Check ADB and refresh the device list."));
         ui->workspaceStatus->setText(tr("ADB unavailable"));
         m_adb.kill();
@@ -454,6 +489,7 @@ QString Dialog::getGameScript(const QString &fileName)
 
     QFile loadFile(getKeyMapPath() + "/" + fileName);
     if (!loadFile.open(QIODevice::ReadOnly)) {
+        NotificationCenter::instance().post(QString(), tr("Could not read keymap: %1").arg(fileName), NotificationCenter::Error);
         outLog("open file failed:" + fileName, true);
         return "";
     }
@@ -501,6 +537,19 @@ void Dialog::on_updateDevice_clicked()
 
 void Dialog::on_startServerBtn_clicked()
 {
+    const QString serial = ui->serialBox->currentText().trimmed();
+    if (serial.isEmpty()) {
+        NotificationCenter::instance().post(QString(), tr("Choose a device before starting mirroring."), NotificationCenter::Error);
+        return;
+    }
+    if (m_mirroringSerials.contains(serial)) {
+        NotificationCenter::instance().post("mirror/" + serial, tr("%1: Mirroring is already running.").arg(serial));
+        return;
+    }
+    if (ui->recordScreenCheck->isChecked() && ui->recordPathEdt->text().trimmed().isEmpty()) {
+        NotificationCenter::instance().post(QString(), tr("Choose a recording folder before starting recording."), NotificationCenter::Error);
+        return;
+    }
     outLog("start server...", false);
 
     // this is ok that "original" toUshort is 0
@@ -532,7 +581,10 @@ void Dialog::on_startServerBtn_clicked()
     params.codecName = Config::getInstance().getCodecName();
     params.scid = QRandomGenerator::global()->bounded(1, 10000) & 0x7FFFFFFF;
 
-    qsc::IDeviceManage::getInstance().connectDevice(params);
+    NotificationCenter::instance().post("mirror/" + serial, tr("%1: Starting mirroring…").arg(serial), NotificationCenter::Running);
+    if (!qsc::IDeviceManage::getInstance().connectDevice(params)) {
+        NotificationCenter::instance().post("mirror/" + serial, tr("%1: Could not start mirroring. Check the connection and server settings.").arg(serial), NotificationCenter::Error);
+    }
 }
 
 void Dialog::on_stopServerBtn_clicked()
@@ -549,6 +601,7 @@ void Dialog::on_wirelessConnectBtn_clicked()
     }
     QString addr = ui->deviceIpEdt->currentText().trimmed();
     if (addr.isEmpty()) {
+        NotificationCenter::instance().post(QString(), tr("Enter a device IP address."), NotificationCenter::Error);
         outLog("error: device ip is null", false);
         return;
     }
@@ -560,6 +613,7 @@ void Dialog::on_wirelessConnectBtn_clicked()
         addr += ":";
         addr += ui->devicePortEdt->lineEdit()->placeholderText().trimmed();
     } else {
+        NotificationCenter::instance().post(QString(), tr("Enter a device port."), NotificationCenter::Error);
         outLog("error: device port is null", false);
         return;
     }
@@ -622,6 +676,7 @@ bool Dialog::filterLog(const QString &log)
 bool Dialog::checkAdbRun()
 {
     if (m_adb.isRuning()) {
+        NotificationCenter::instance().post("adb-busy", tr("ADB is busy. Wait for the current command to finish."));
         outLog("wait for the end of the current command to run");
     }
     return m_adb.isRuning();
@@ -671,8 +726,14 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
 {
     Q_UNUSED(deviceName);
     if (!success) {
+        NotificationCenter::instance().post("mirror/" + serial, tr("%1: Mirroring failed. Check the device connection and Activity log.").arg(serial), NotificationCenter::Error);
         return;
     }
+    NotificationCenter::instance().post("mirror/" + serial, tr("%1: Mirroring connected.").arg(serial), NotificationCenter::Success);
+    auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
+    connect(device.data(), &qsc::IDevice::operationUpdated, this, [](const QString &id, const QString &message, int state) {
+        NotificationCenter::instance().post(id, message, state);
+    });
     auto videoForm = new VideoForm(ui->framelessCheck->isChecked(), Config::getInstance().getSkin(), ui->showToolbar->isChecked());
     videoForm->setSerial(serial);
 
@@ -719,6 +780,13 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
 
 void Dialog::onDeviceDisconnected(QString serial)
 {
+    const auto entries = NotificationCenter::instance().entries();
+    for (const auto &entry : entries) {
+        if (entry.state == NotificationCenter::Running && entry.text.contains(serial + ":") && !entry.id.startsWith("recording/")) {
+            NotificationCenter::instance().post(entry.id, tr("%1: Connection ended; completion is unconfirmed. Check the device before retrying.").arg(serial), NotificationCenter::Error);
+        }
+    }
+    NotificationCenter::instance().post("mirror/" + serial, tr("%1: Mirroring stopped or disconnected.").arg(serial));
     GroupController::instance().removeDevice(serial);
     m_mirroringSerials.remove(serial);
     updateDevicePresentation();
@@ -807,7 +875,10 @@ void Dialog::on_applyScriptBtn_clicked()
         return;
     }
 
-    device->updateScript(getGameScript(ui->gameBox->currentText()));
+    const QString script = getGameScript(ui->gameBox->currentText());
+    if (!ui->gameBox->currentText().isEmpty() && script.isEmpty()) return;
+    device->updateScript(script);
+    NotificationCenter::instance().post(QString(), tr("%1: Keymap change requested: %2").arg(curSerial, ui->gameBox->currentText().isEmpty() ? tr("Default controls") : ui->gameBox->currentText()), NotificationCenter::Info);
 }
 
 void Dialog::on_recordScreenCheck_clicked(bool checked)
@@ -939,6 +1010,10 @@ void Dialog::on_deviceControlBtn_clicked()
     auto panel = m_devicePanels.value(serial);
     if (!panel) {
         panel = new DeviceManagementPanel(serial, this);
+        if (auto *layout = qobject_cast<QVBoxLayout *>(panel->layout())) layout->insertWidget(1, new NotificationPanel(panel));
+        connect(panel.data(), &DeviceManagementPanel::operationUpdated, this, [serial](const QString &message, int state) {
+            NotificationCenter::instance().post("apps/" + serial, serial + ": " + message, state);
+        });
         m_devicePanels.insert(serial, panel);
         connect(panel.data(), &QObject::destroyed, this, [this, serial]() {
             m_devicePanels.remove(serial);
@@ -981,6 +1056,7 @@ void Dialog::on_startAudioBtn_clicked()
 void Dialog::on_stopAudioBtn_clicked()
 {
     m_audioOutput.stop();
+    NotificationCenter::instance().post("audio", tr("Audio stopped."));
 }
 
 void Dialog::on_installSndcpyBtn_clicked()

@@ -9,6 +9,7 @@
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QImageReader>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -20,12 +21,16 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QThread>
 #include <QVBoxLayout>
+
+#include <memory>
 
 namespace {
 enum AppRole { PackageRole = Qt::UserRole, ComponentRole, CategoryRole };
@@ -54,10 +59,10 @@ QIcon fallbackIcon()
     return QIcon(pixmap);
 }
 
-QIcon decodeIcon(const QString &encoded)
+QImage decodeIcon(const QString &encoded)
 {
     if (encoded.isEmpty() || encoded.size() > 131072) {
-        return fallbackIcon();
+        return QImage();
     }
     QBuffer buffer;
     buffer.setData(QByteArray::fromBase64(encoded.toLatin1()));
@@ -66,10 +71,9 @@ QIcon decodeIcon(const QString &encoded)
     const QSize size = reader.size();
     // Check dimensions before decoding a device-supplied image.
     if (!size.isValid() || size.width() > 256 || size.height() > 256) {
-        return fallbackIcon();
+        return QImage();
     }
-    const QImage image = reader.read();
-    return image.isNull() ? fallbackIcon() : QIcon(QPixmap::fromImage(image));
+    return reader.read();
 }
 
 class AppDelegate : public QStyledItemDelegate
@@ -140,7 +144,7 @@ DeviceManagementPanel::DeviceManagementPanel(const QString &serial, QWidget *par
         QTabWidget::pane { border: 0; background: #111b25; }
         QTabBar::tab { min-height: 22px; min-width: 120px; padding: 10px 18px; background: #111b25; border: 0; color: #91a6b8; }
         QTabBar::tab:selected { color: #7ee2c9; border-bottom: 2px solid #65d4b7; }
-        QLineEdit#appSearch, QComboBox#appTypeFilter { background: #1b2835; border: 1px solid #304253; border-radius: 8px; padding: 0 12px; min-height: 40px; }
+        QLineEdit#appSearch, QComboBox#appTypeFilter, QComboBox#appScopeFilter { background: #1b2835; border: 1px solid #304253; border-radius: 8px; padding: 0 12px; min-height: 40px; }
         QLineEdit#appSearch:focus { border: 1px solid #69d8bb; }
         QComboBox#appTypeFilter { min-width: 125px; }
         QComboBox QAbstractItemView { background: #1b2835; selection-background-color: #294b49; }
@@ -196,7 +200,7 @@ DeviceManagementPanel::DeviceManagementPanel(const QString &serial, QWidget *par
     appLayout->setContentsMargins(0, 16, 0, 0);
     appLayout->setSpacing(12);
     auto *description = new QHBoxLayout;
-    auto *hint = new QLabel(tr("Apps you can open on this device"), appTab);
+    auto *hint = new QLabel(tr("Manage apps and packages for the active Android user"), appTab);
     hint->setObjectName("catalogHint");
     description->addWidget(hint, 1);
     m_countLabel = new QLabel(appTab);
@@ -209,15 +213,21 @@ DeviceManagementPanel::DeviceManagementPanel(const QString &serial, QWidget *par
     m_search->setObjectName("appSearch");
     m_search->setPlaceholderText(tr("Search apps or packages…"));
     m_search->setClearButtonEnabled(true);
+    m_scopeFilter = new QComboBox(appTab);
+    m_scopeFilter->setObjectName("appScopeFilter");
+    m_scopeFilter->addItem(tr("Launchable apps"), false);
+    m_scopeFilter->addItem(tr("All packages"), true);
+    m_scopeFilter->setToolTip(tr("Include installed packages without a phone or TV launcher"));
     m_typeFilter = new QComboBox(appTab);
     m_typeFilter->setObjectName("appTypeFilter");
-    m_typeFilter->addItem(tr("All apps"), QString());
+    m_typeFilter->addItem(tr("All types"), QString());
     m_typeFilter->addItem(tr("User apps"), QStringLiteral("user"));
     m_typeFilter->addItem(tr("System apps"), QStringLiteral("system"));
     m_refreshButton = new QPushButton(tr("Refresh"), appTab);
     m_refreshButton->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
     m_refreshButton->setObjectName("refreshAppsButton");
     filters->addWidget(m_search, 1);
+    filters->addWidget(m_scopeFilter);
     filters->addWidget(m_typeFilter);
     filters->addWidget(m_refreshButton);
     appLayout->addLayout(filters);
@@ -308,6 +318,7 @@ DeviceManagementPanel::DeviceManagementPanel(const QString &serial, QWidget *par
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     appLayout->addWidget(m_status);
     connect(m_search, &QLineEdit::textChanged, this, &DeviceManagementPanel::filterApps);
+    connect(m_scopeFilter, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this, &DeviceManagementPanel::filterApps);
     connect(m_typeFilter, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this, &DeviceManagementPanel::filterApps);
     connect(m_refreshButton, &QPushButton::clicked, this, &DeviceManagementPanel::refreshApps);
     connect(m_openButton, &QPushButton::clicked, this, &DeviceManagementPanel::openApp);
@@ -322,11 +333,12 @@ DeviceManagementPanel::DeviceManagementPanel(const QString &serial, QWidget *par
     m_timeout.setObjectName("commandTimeout");
     connect(&m_timeout, &QTimer::timeout, this, [this]() { m_timedOut = true; m_adb.kill(); });
     filterApps();
-    QTimer::singleShot(0, this, &DeviceManagementPanel::refreshApps);
+    QTimer::singleShot(0, this, [this]() { loadApps(true); });
 }
 
 DeviceManagementPanel::~DeviceManagementPanel()
 {
+    if (m_busy) emit operationUpdated(tr("Panel closed during an operation; completion is unconfirmed. Check the device before retrying."), 3);
     m_timeout.stop();
     disconnect(&m_adb, nullptr, this, nullptr);
     m_adb.kill();
@@ -338,6 +350,7 @@ void DeviceManagementPanel::setDeviceAvailable(bool available)
         return;
     }
     m_deviceAvailable = available;
+    invalidateCatalogCache();
     m_loaded = false;
     m_connectionChangedDuringLoad = m_busy;
     m_deviceState->setText(available ? tr("Connected") : tr("Disconnected"));
@@ -353,17 +366,24 @@ void DeviceManagementPanel::setDeviceAvailable(bool available)
 
 void DeviceManagementPanel::refreshApps()
 {
+    loadApps(false);
+}
+
+void DeviceManagementPanel::loadApps(bool useCache)
+{
     if (m_busy) {
         return;
     }
-    m_apps->setRowCount(0);
-    m_catalog.clear();
+    if (!useCache) {
+        invalidateCatalogCache();
+    }
+    m_useCachedCatalog = useCache;
     m_userId = -1;
     m_loaded = false;
     m_connectionChangedDuringLoad = false;
     m_deviceLabel->setText(tr("Device: %1").arg(m_serial));
     filterApps();
-    m_status->setText(tr("Loading launchable apps, names and icons…"));
+    m_status->setText(tr("Loading all packages in the background…"));
     execute(Operation::CurrentUser, {"shell", "am", "get-current-user"});
 }
 
@@ -372,6 +392,11 @@ void DeviceManagementPanel::execute(Operation operation, const QStringList &argu
     m_busy = true;
     m_timedOut = false;
     m_operation = operation;
+    if (operation == Operation::CurrentUser || operation == Operation::Launch || operation == Operation::Clear) {
+        emit operationUpdated(operation == Operation::Launch ? tr("Requesting launch of %1…").arg(m_actionPackage)
+                              : operation == Operation::Clear ? tr("Clearing data for %1…").arg(m_actionPackage)
+                              : tr("Loading apps…"), 0);
+    }
     updateActions();
     m_timeout.start(30000);
     m_adb.execute(m_serial, arguments);
@@ -400,20 +425,43 @@ void DeviceManagementPanel::pushCatalogHelper()
     execute(Operation::PushCatalog, {"push", m_helperFile.fileName(), m_remoteHelper});
 }
 
-bool DeviceManagementPanel::parseCatalog(const QString &output, QString &error)
+QCache<QString, QVector<DeviceManagementPanel::AppEntry>> &DeviceManagementPanel::catalogCache()
 {
+    // Session cache shared by reopened panels; image data is implicitly shared by Qt.
+    static QCache<QString, QVector<AppEntry>> cache(64 * 1024 * 1024);
+    return cache;
+}
+
+QString DeviceManagementPanel::catalogCacheKey() const
+{
+    return QString::number(m_serial.size()) + ':' + m_serial + ':' + QString::number(m_userId);
+}
+
+void DeviceManagementPanel::invalidateCatalogCache()
+{
+    const QString prefix = QString::number(m_serial.size()) + ':' + m_serial + ':';
+    for (const auto &key : catalogCache().keys()) {
+        if (key.startsWith(prefix)) {
+            catalogCache().remove(key);
+        }
+    }
+}
+
+DeviceManagementPanel::CatalogResult DeviceManagementPanel::parseCatalog(const QString &output, int userId)
+{
+    CatalogResult result;
     if (output.size() > 16 * 1024 * 1024) {
-        error = tr("The app catalog is too large.");
-        return false;
+        result.error = tr("The app catalog is too large.");
+        return result;
     }
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(output.toUtf8(), &parseError);
     const QJsonObject root = document.object();
     if (parseError.error != QJsonParseError::NoError || !document.isObject()
-            || root.value("version").toInt(-1) != 1 || root.value("user").toInt(-1) != m_userId
+            || root.value("version").toInt(-1) != 1 || root.value("user").toInt(-1) != userId
             || !root.value("apps").isArray() || root.value("apps").toArray().size() > 2048) {
-        error = tr("Invalid app catalog or Android user mismatch.");
-        return false;
+        result.error = tr("Invalid app catalog or Android user mismatch.");
+        return result;
     }
     static const QRegularExpression packagePattern("^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*$");
     static const QRegularExpression componentPattern("^([A-Za-z0-9_.]+)/[A-Za-z0-9_.$]+$");
@@ -427,13 +475,16 @@ bool DeviceManagementPanel::parseCatalog(const QString &output, QString &error)
         entry.component = app.value("component").toString();
         entry.category = app.value("category").toString();
         const auto component = componentPattern.match(entry.component);
+        const bool noLauncher = entry.component.isEmpty() && entry.category.isEmpty() && !app.value("tv").toBool();
+        const bool validLauncher = component.hasMatch() && component.captured(1) == entry.package
+                && (entry.category == "android.intent.category.LAUNCHER" || entry.category == "android.intent.category.LEANBACK_LAUNCHER");
         if (entry.package.size() > 255 || entry.component.size() > 1024
-                || !packagePattern.match(entry.package).hasMatch() || !component.hasMatch()
-                || component.captured(1) != entry.package || !app.value("system").isBool()
-                || (entry.category != "android.intent.category.LAUNCHER" && entry.category != "android.intent.category.LEANBACK_LAUNCHER")
+                || !packagePattern.match(entry.package).hasMatch() || !app.value("system").isBool()
+                || !app.value("component").isString() || !app.value("category").isString() || !app.value("tv").isBool()
+                || !(validLauncher || noLauncher)
                 || entry.label.size() > 512) {
-            error = tr("Invalid launcher entry in the app catalog.");
-            return false;
+            result.error = tr("Invalid package or launcher entry in the app catalog.");
+            return result;
         }
         if (packages.contains(entry.package)) {
             continue;
@@ -445,11 +496,51 @@ bool DeviceManagementPanel::parseCatalog(const QString &output, QString &error)
         entry.label.replace('\n', ' ').replace('\r', ' ');
         entry.system = app.value("system").toBool();
         entry.tv = app.value("tv").toBool() || entry.category == "android.intent.category.LEANBACK_LAUNCHER";
-        entry.icon = decodeIcon(app.value("icon").toString());
+        entry.image = decodeIcon(app.value("icon").toString());
         entries.append(entry);
     }
-    m_catalog = entries;
-    return true;
+    result.entries = entries;
+    return result;
+}
+
+void DeviceManagementPanel::parseCatalogInBackground(const QString &output)
+{
+    const int userId = m_userId;
+    auto result = std::make_shared<CatalogResult>();
+    // The worker owns only value data. Closing the panel cancels delivery without
+    // waiting on image decoding or accessing GUI objects from the worker thread.
+    auto *worker = QThread::create([output, userId, result]() {
+        *result = parseCatalog(output, userId);
+    });
+    connect(worker, &QThread::finished, this, [this, result]() {
+        if (!result->error.isEmpty()) {
+            finish(tr("Cannot load the app catalog: %1").arg(result->error), true);
+            return;
+        }
+        m_catalog = result->entries;
+        completeCatalogLoad();
+    }, Qt::QueuedConnection);
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+}
+
+void DeviceManagementPanel::completeCatalogLoad(bool fromCache)
+{
+    m_loaded = m_deviceAvailable && !m_connectionChangedDuringLoad;
+    if (m_loaded && !fromCache) {
+        qint64 cost = 1;
+        for (const auto &entry : m_catalog) {
+            cost += entry.image.sizeInBytes() + 2 * (entry.package.size() + entry.label.size()
+                                                  + entry.component.size() + entry.category.size()) + sizeof(AppEntry);
+        }
+        if (cost <= catalogCache().maxCost()) {
+            catalogCache().insert(catalogCacheKey(), new QVector<AppEntry>(m_catalog), static_cast<int>(cost));
+        }
+    }
+    populateApps();
+    finish(m_loaded ? (fromCache ? tr("Apps loaded from cache. Refresh to check for package changes.")
+                                : tr("Apps loaded and cached. Filters and sorting use the cached list."))
+                    : tr("Device connection changed while loading. Refresh the app list before continuing."));
 }
 
 void DeviceManagementPanel::handleResult(qsc::AdbProcess::ADB_EXEC_RESULT result)
@@ -488,24 +579,24 @@ void DeviceManagementPanel::handleResult(qsc::AdbProcess::ADB_EXEC_RESULT result
             return;
         }
         m_deviceLabel->setText(tr("%1  ·  Android user: %2").arg(m_serial).arg(m_userId));
+        if (m_useCachedCatalog && m_deviceAvailable && !m_connectionChangedDuringLoad) {
+            if (const auto *cached = catalogCache().object(catalogCacheKey())) {
+                m_catalog = *cached;
+                completeCatalogLoad(true);
+                return;
+            }
+        }
         QTimer::singleShot(0, this, &DeviceManagementPanel::pushCatalogHelper);
         return;
     }
     case Operation::PushCatalog:
         QTimer::singleShot(0, this, [this]() {
-            execute(Operation::QueryCatalog, {"shell", "CLASSPATH=" + m_remoteHelper, "app_process", "/", "com.qtscrcpy.AppCatalog", QString::number(m_userId)});
+            execute(Operation::QueryCatalog, {"shell", "CLASSPATH=" + m_remoteHelper, "app_process", "/",
+                                             "com.qtscrcpy.AppCatalog", QString::number(m_userId), "all"});
         });
         return;
     case Operation::QueryCatalog: {
-        QString detail;
-        if (!parseCatalog(output, detail)) {
-            finish(tr("Cannot load launchable apps: %1").arg(detail), true);
-            return;
-        }
-        populateApps();
-        m_loaded = m_deviceAvailable && !m_connectionChangedDuringLoad;
-        finish(m_loaded ? tr("Apps loaded. Double-click an app to open it.")
-                        : tr("Device connection changed while loading. Refresh the app list before continuing."));
+        parseCatalogInBackground(output);
         return;
     }
     case Operation::Launch:
@@ -528,11 +619,15 @@ void DeviceManagementPanel::handleResult(qsc::AdbProcess::ADB_EXEC_RESULT result
 
 void DeviceManagementPanel::populateApps()
 {
+    const QSignalBlocker selectionBlocker(m_apps);
+    m_apps->setUpdatesEnabled(false);
     m_apps->setSortingEnabled(false);
     m_apps->setRowCount(m_catalog.size());
     int row = 0;
+    const QIcon fallback = fallbackIcon();
     for (const auto &app : m_catalog) {
-        auto *name = new QTableWidgetItem(app.icon, app.label);
+        const QIcon icon = app.image.isNull() ? fallback : QIcon(QPixmap::fromImage(app.image));
+        auto *name = new QTableWidgetItem(icon, app.label);
         name->setData(PackageRole, app.package);
         name->setData(ComponentRole, app.component);
         name->setData(CategoryRole, app.category);
@@ -542,11 +637,13 @@ void DeviceManagementPanel::populateApps()
         type->setData(Qt::UserRole, app.system ? "system" : "user");
         m_apps->setItem(row, 1, type);
         const bool phone = app.category == "android.intent.category.LAUNCHER";
-        m_apps->setItem(row, 2, new QTableWidgetItem(phone && app.tv ? tr("Phone · TV") : (phone ? tr("Phone") : tr("TV"))));
+        m_apps->setItem(row, 2, new QTableWidgetItem(app.component.isEmpty() ? tr("None")
+                                                  : (phone && app.tv ? tr("Phone · TV") : (phone ? tr("Phone") : tr("TV")))));
         ++row;
     }
     m_apps->setSortingEnabled(true);
     filterApps();
+    m_apps->setUpdatesEnabled(true);
 }
 
 QString DeviceManagementPanel::selectedPackage() const
@@ -562,17 +659,22 @@ void DeviceManagementPanel::filterApps()
 {
     const QString search = m_search->text().trimmed();
     const QString type = m_typeFilter->currentData().toString();
+    const bool allPackages = m_scopeFilter->currentData().toBool();
     int visible = 0;
+    int total = 0;
     for (int row = 0; row < m_apps->rowCount(); ++row) {
         const auto *app = m_apps->item(row, 0);
         const auto *typeItem = m_apps->item(row, 1);
-        const bool matches = app && typeItem
+        const bool inScope = app && (allPackages || !app->data(ComponentRole).toString().isEmpty());
+        total += inScope ? 1 : 0;
+        const bool matches = inScope && typeItem
                 && (app->text().contains(search, Qt::CaseInsensitive) || app->data(PackageRole).toString().contains(search, Qt::CaseInsensitive))
                 && (type.isEmpty() || typeItem->data(Qt::UserRole).toString() == type);
         m_apps->setRowHidden(row, !matches);
         visible += matches ? 1 : 0;
     }
-    m_countLabel->setText(tr("%1 / %2 apps").arg(visible).arg(m_apps->rowCount()));
+    m_countLabel->setText((m_scopeFilter->currentData().toBool() ? tr("%1 / %2 packages") : tr("%1 / %2 apps"))
+                         .arg(visible).arg(total));
     m_results->setCurrentIndex(visible ? 0 : 1);
     updateActions();
 }
@@ -581,20 +683,26 @@ void DeviceManagementPanel::updateActions()
 {
     const QString package = selectedPackage();
     const bool actionable = !m_busy && m_deviceAvailable && m_loaded && m_userId >= 0 && !package.isEmpty();
-    m_openButton->setEnabled(actionable);
+    const auto *item = package.isEmpty() ? nullptr : m_apps->item(m_apps->currentRow(), 0);
+    const bool launchable = item && !item->data(ComponentRole).toString().isEmpty();
+    m_openButton->setEnabled(actionable && launchable);
+    m_openButton->setToolTip(item && !launchable ? tr("This package has no enabled phone or TV launcher") : QString());
     m_clearButton->setEnabled(actionable);
     m_refreshButton->setEnabled(!m_busy);
-    m_apps->setEnabled(!m_busy && m_deviceAvailable);
+    m_apps->setEnabled(m_deviceAvailable);
     m_progress->setVisible(m_busy);
-    const auto *item = package.isEmpty() ? nullptr : m_apps->item(m_apps->currentRow(), 0);
     m_selectedIcon->setPixmap((item ? item->icon() : fallbackIcon()).pixmap(44, 44));
-    m_selectedName->setText(item ? item->text() : tr("Select an app"));
+    m_selectedName->setText(item ? item->text() : tr("Select an app or package"));
     m_selectedPackage->setText(item ? package : tr("Double-click an app to open it"));
     m_selectedName->setToolTip(item ? item->text() : QString());
     m_selectedPackage->setToolTip(package);
-    m_emptyTitle->setText(m_busy ? tr("Loading your apps…") : (m_loaded ? (m_apps->rowCount() ? tr("No matching apps") : tr("No launchable apps")) : tr("Refresh to load apps")));
+    const bool allPackages = m_scopeFilter->currentData().toBool();
+    m_emptyTitle->setText(m_busy ? tr("Loading your apps…") : (m_loaded
+                         ? (m_apps->rowCount() ? tr("No matching apps or packages") : (allPackages ? tr("No installed packages") : tr("No launchable apps")))
+                         : tr("Refresh to load apps")));
     m_emptyHint->setText(m_busy ? tr("Getting app names and icons from your device")
-                              : (m_apps->rowCount() ? tr("Try another name or change the app filter") : tr("Only apps with an enabled phone or TV launcher appear here")));
+                              : (m_apps->rowCount() || allPackages ? tr("Try another name, change the filters or refresh the list")
+                                                                  : tr("Choose All packages to include packages without a launcher")));
 }
 
 void DeviceManagementPanel::openApp()
@@ -603,6 +711,9 @@ void DeviceManagementPanel::openApp()
         return;
     }
     const auto *item = m_apps->item(m_apps->currentRow(), 0);
+    if (item->data(ComponentRole).toString().isEmpty()) {
+        return;
+    }
     m_actionPackage = selectedPackage();
     m_status->setText(tr("Opening %1…").arg(item->text()));
     execute(Operation::Launch, {"shell", "am", "start", "--user", QString::number(m_userId),
@@ -631,6 +742,7 @@ void DeviceManagementPanel::clearAppData()
 
 void DeviceManagementPanel::finish(const QString &message, bool error)
 {
+    emit operationUpdated(message, error ? 2 : 1);
     m_busy = false;
     m_operation = Operation::None;
     m_status->setText(error ? tr("Error: %1").arg(message) : message);

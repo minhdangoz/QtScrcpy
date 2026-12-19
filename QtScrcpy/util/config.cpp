@@ -129,6 +129,13 @@ Config::Config(QObject *parent) : QObject(parent)
     m_userData->setIniCodec("UTF-8");
 #endif
 
+    // Reset the historical opt-in once; subsequent explicit choices remain persistent.
+    if (!m_userData->value("common/ScreenOffDefaultMigrated", false).toBool()) {
+        m_userData->setValue("common/AutoOffScreen", false);
+        m_userData->setValue("common/ScreenOffDefaultMigrated", true);
+        m_userData->sync();
+    }
+
     qDebug()<<m_userData->childGroups();
 }
 

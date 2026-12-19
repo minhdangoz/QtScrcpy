@@ -24,6 +24,7 @@
 #include "mousetap/mousetap.h"
 #include "ui_videoform.h"
 #include "videoform.h"
+#include "notificationpanel.h"
 
 VideoForm::VideoForm(bool framelessWindow, bool skin, bool showToolbar, QWidget *parent) : QWidget(parent), ui(new Ui::videoForm), m_skin(skin)
 {
@@ -779,7 +780,7 @@ void VideoForm::closeEvent(QCloseEvent *event)
 
 void VideoForm::dragEnterEvent(QDragEnterEvent *event)
 {
-    event->acceptProposedAction();
+    if (event->mimeData()->hasUrls()) event->acceptProposedAction();
 }
 
 void VideoForm::dragMoveEvent(QDragMoveEvent *event)
@@ -796,8 +797,10 @@ void VideoForm::dropEvent(QDropEvent *event)
 {
     auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
     if (!device) {
+        NotificationCenter::instance().post(QString(), tr("%1: Device disconnected. Reconnect before dropping files.").arg(m_serial), NotificationCenter::Error);
         return;
     }
+    event->acceptProposedAction();
     const QMimeData *qm = event->mimeData();
     QList<QUrl> urls = qm->urls();
 
@@ -805,16 +808,11 @@ void VideoForm::dropEvent(QDropEvent *event)
         QString file = url.toLocalFile();
         QFileInfo fileInfo(file);
 
-        if (!fileInfo.exists()) {
-            QMessageBox::warning(this, "QtScrcpy", tr("file does not exist"), QMessageBox::Ok);
+        if (!url.isLocalFile() || !fileInfo.exists()) {
+            NotificationCenter::instance().post(QString(), tr("%1: Drop a local file that exists: %2").arg(m_serial, url.toDisplayString()), NotificationCenter::Error);
             continue;
         }
 
-        const QString suffix = fileInfo.suffix().toLower();
-        if (fileInfo.isFile() && (suffix == "apk" || suffix == "xapk" || suffix == "apks")) {
-            emit device->installApkRequest(file);
-            continue;
-        }
-        emit device->pushFileRequest(file, Config::getInstance().getPushFilePath() + fileInfo.fileName());
+        device->dropFileRequest(file, Config::getInstance().getPushFilePath() + fileInfo.fileName());
     }
 }

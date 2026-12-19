@@ -21,7 +21,7 @@ import java.lang.reflect.Constructor;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Read-only launcher catalog, run as adb shell via app_process; no APK installation. */
+/** Read-only app/package catalog, run as adb shell via app_process; no APK installation. */
 public final class AppCatalog {
     private static Context contextForUser(int userId) throws Exception {
         Looper.prepareMainLooper();
@@ -39,10 +39,10 @@ public final class AppCatalog {
         return scoped;
     }
 
-    private static String icon(ResolveInfo resolve, PackageManager pm) {
+    private static String icon(ResolveInfo resolve, ApplicationInfo application, PackageManager pm) {
         Bitmap bitmap = null;
         try {
-            Drawable drawable = resolve.loadIcon(pm);
+            Drawable drawable = resolve != null ? resolve.loadIcon(pm) : application.loadIcon(pm);
             if (drawable == null) {
                 return "";
             }
@@ -55,7 +55,7 @@ public final class AppCatalog {
             }
             return Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
         } catch (RuntimeException ignored) {
-            // One bad resource must not prevent other launcher apps from being shown.
+            // One bad resource must not prevent other packages from being shown.
             return "";
         } finally {
             if (bitmap != null) {
@@ -94,15 +94,40 @@ public final class AppCatalog {
             app.put("system", (activity.applicationInfo.flags
                     & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0);
             app.put("tv", Intent.CATEGORY_LEANBACK_LAUNCHER.equals(category));
-            app.put("icon", icon(resolve, pm));
+            app.put("icon", icon(resolve, activity.applicationInfo, pm));
             apps.put(activity.packageName, app);
+        }
+    }
+
+    private static void collectInstalled(PackageManager pm, Map<String, JSONObject> apps) throws Exception {
+        // Include disabled apps, but not packages uninstalled for the scoped Android user.
+        for (ApplicationInfo application : pm.getInstalledApplications(PackageManager.MATCH_DISABLED_COMPONENTS)) {
+            if (apps.containsKey(application.packageName)) {
+                continue;
+            }
+            JSONObject app = new JSONObject();
+            app.put("package", application.packageName);
+            CharSequence label;
+            try {
+                label = application.loadLabel(pm);
+            } catch (RuntimeException ignored) {
+                label = application.packageName;
+            }
+            app.put("label", label == null ? application.packageName : label.toString());
+            app.put("component", "");
+            app.put("category", "");
+            app.put("system", (application.flags
+                    & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0);
+            app.put("tv", false);
+            app.put("icon", icon(null, application, pm));
+            apps.put(application.packageName, app);
         }
     }
 
     public static void main(String[] args) {
         try {
-            if (args.length != 1) {
-                throw new IllegalArgumentException("Expected explicit Android user id");
+            if (args.length < 1 || args.length > 2 || (args.length == 2 && !"all".equals(args[1]))) {
+                throw new IllegalArgumentException("Expected explicit Android user id and optional all scope");
             }
             int userId = Integer.parseInt(args[0]);
             if (userId < 0) {
@@ -112,6 +137,9 @@ public final class AppCatalog {
             Map<String, JSONObject> apps = new LinkedHashMap<>();
             collect(pm, Intent.CATEGORY_LAUNCHER, apps);
             collect(pm, Intent.CATEGORY_LEANBACK_LAUNCHER, apps);
+            if (args.length == 2) {
+                collectInstalled(pm, apps);
+            }
             JSONObject result = new JSONObject();
             result.put("version", 1);
             result.put("user", userId);

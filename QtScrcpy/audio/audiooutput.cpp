@@ -22,6 +22,15 @@ AudioOutput::AudioOutput(QObject *parent)
 #else
     m_audioSink = nullptr;
 #endif
+    connect(&m_sndcpy, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+        emit operationUpdated("audio", tr("%1: Audio setup failed: %2").arg(m_operationSerial, m_sndcpy.errorString()), 2);
+    });
+    connect(&m_sndcpy, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this,
+            [this](int code, QProcess::ExitStatus status) {
+        const bool ok = status == QProcess::NormalExit && code == 0;
+        emit operationUpdated("audio", ok ? tr("%1: Audio setup finished. Allow audio capture on the device if prompted.").arg(m_operationSerial)
+                                          : tr("%1: Audio setup failed. See Activity for details.").arg(m_operationSerial), ok ? 3 : 2);
+    });
     connect(&m_sndcpy, &QProcess::readyReadStandardOutput, this, [this]() {
         qInfo() << QString("AudioOutput::") << QString(m_sndcpy.readAllStandardOutput());
     });
@@ -81,6 +90,8 @@ bool AudioOutput::runSndcpyProcess(const QString &serial, int port, bool wait)
         m_sndcpy.kill();
     }
 
+    m_operationSerial = serial;
+    emit operationUpdated("audio", tr("%1: Preparing audio…").arg(serial), 0);
 #ifdef Q_OS_WIN32
     QStringList params{serial, QString::number(port)};
     m_sndcpy.start("sndcpy.bat", params);
@@ -103,7 +114,7 @@ bool AudioOutput::runSndcpyProcess(const QString &serial, int port, bool wait)
         return false;
     }
 
-    return true;
+    return m_sndcpy.exitStatus() == QProcess::NormalExit && m_sndcpy.exitCode() == 0;
 }
 
 void AudioOutput::startAudioOutput()

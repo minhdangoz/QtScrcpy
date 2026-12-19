@@ -98,15 +98,32 @@ reconnect still require verification on the target device.
 
 ## Device control
 
+Dropping an APK or APK bundle (APKS/APKM/XAPK) onto a mirror installs it for that device's
+current Android user. The user ID is read once per request and shown in the notification;
+lookup failures stop the installation. When the manifest identifies a package already known
+to the device, `pm install-existing --user <ID>` makes the existing device version available
+to that user, without replacing it with the dropped version. Otherwise the files are installed
+with `adb install` / `install-multiple -r --user <ID>`. Local manifest inspection uses the
+same ZIP tools as archive extraction (unzip on Linux/macOS, PowerShell on Windows), without
+requiring an Android SDK. Unreadable metadata uses normal file installation. This drop flow
+prefers the version already on the device; use an explicit ADB install when you intend to upgrade it.
+
 Select a device in the list (or the serial selector), then click **Device control**.
 The panel stays bound to that serial even when the device list refreshes or another device is selected.
 If the selected device disappears, selection is cleared instead of silently switching devices.
 
-The **App management** tab queries enabled, exported phone/Android TV launcher activities for the
-Android user active at refresh time. Each app appears once, with its Android label and icon;
-background-only packages are excluded. Search by app or package name, filter All/User/System apps,
-and click a column header to sort. Select an app and click **Open app**, or double-click its row.
+The **App management** tab loads all installed packages in the background and caches the list, labels
+and decoded icons in memory for the session (up to 64 MiB, keyed by device serial and Android user).
+JSON parsing and icon decoding run on a worker thread. The default view is **Launchable apps**;
+switch to **All packages** to also see background-only, system and disabled packages for that user.
+Changing the view, searching, filtering by User/System type and sorting use the cached list without
+ADB queries or icon decoding. Each package appears once, with its Android label and icon.
+Reopening the panel checks the current Android user before reusing the cache. **Refresh** explicitly
+reloads packages from the device; the previous list stays visible while loading and is replaced on
+success. Refresh after installing/removing apps or switching Android users.
+Select a launchable app and click **Open app**, or double-click its row.
 The selected launcher component is opened directly, including TV-only apps and activity aliases.
+Packages without an enabled launcher display **None** in the Launcher column and cannot be opened.
 **Clear data…** requires confirmation showing the package, serial and Android user, and permanently
 deletes that app's data and sign-in state for that user. Refresh after switching Android users.
 
@@ -114,9 +131,11 @@ ADB commands run asynchronously with a 30-second timeout. Connection, authorizat
 policy errors appear in the panel. The bundled read-only catalog DEX runs as ADB shell via
 `app_process` from a content-addressed file in `/data/local/tmp`; no APK installation or root is required.
 It queries Android PackageManager and renders drawable/adaptive icons to bounded PNGs. If an icon
-cannot be read, a fallback icon is shown. A catalog query failure is reported without falling back
-to an all-packages listing.
-After a detected disconnect/reconnect, app actions stay disabled until the list is refreshed.
+cannot be read, a fallback icon is shown. A catalog query failure is reported without changing
+the selected listing mode.
+After a detected disconnect/reconnect, the device's session cache is invalidated and app actions
+stay disabled until the list is refreshed. Failed refreshes preserve the displayed snapshot with
+app actions disabled until a successful refresh.
 
 To build and run the workspace, device-control and stream-disconnect regression tests (Qt Test required):
 
@@ -127,7 +146,7 @@ ctest --test-dir build/device-management --output-on-failure
 ```
 
 Tests use a local fake ADB, temporary configuration and localhost sockets, and never issue commands to real devices.
-Before release, verify app listing, filters/sorting, phone/TV app launch, clear-data cancellation
+Before release, verify launchable/all-package listing, filters/sorting, phone/TV app launch, clear-data cancellation
 and confirmation on a disposable app, and disconnect/reconnect behavior on actual target devices.
 
 The helper source is `QtScrcpy/devicehelper/AppCatalog.java`. Regenerate its bundled DEX after
@@ -268,7 +287,7 @@ Note: it is not necessary to keep your Android device connected via USB after yo
 - Supports multiple device connections
 - Full-screen display
 - Display on the top
-- Install apps: drag and drop `.apk`, `.xapk`, or `.apks` files to the video window. Archives are extracted to a temporary directory, then all contained APKs (including subdirectories) are installed together using `adb install-multiple -r`. Linux/macOS require `unzip` on `PATH`; Windows uses PowerShell/.NET. Only APKs are installed; OBB data is not copied. Archives containing APK variants for different devices may need a device-specific APK set.
+- Install apps: drag and drop `.apk`, `.apkm`, `.xapk`, or `.apks` files to the video window. Other ZIP containers are inspected in the background and installed as bundles if they contain APKs, regardless of extension; ordinary files and ZIPs without APKs are copied instead. Archives are extracted to a temporary directory, then all contained APKs (including subdirectories) are installed together using `adb install-multiple -r`. Linux/macOS require `unzip` on `PATH`; Windows uses PowerShell/.NET. Only APKs are installed; OBB data is not copied. Archives containing APK variants for different devices may need a device-specific APK set. Android App Bundles (`.aab`) must be converted into an APK set before installation.
 - Transfer files: Drag files to the video window to send files to Android devices
 - Background recording: record only, no display interface
 - Copy-paste

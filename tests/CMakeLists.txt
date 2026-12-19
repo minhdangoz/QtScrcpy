@@ -34,6 +34,28 @@ add_dependencies(device_management_test qtscrcpy_fake_adb)
 add_test(NAME device_management COMMAND device_management_test)
 set_tests_properties(device_management PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
+add_executable(file_handler_test
+    filehandlertest.cpp
+    ../QtScrcpy/QtScrcpyCore/src/device/filehandler/apkmanifest.cpp
+    ../QtScrcpy/QtScrcpyCore/src/device/filehandler/filehandler.h
+    ../QtScrcpy/QtScrcpyCore/src/device/filehandler/filehandler.cpp
+    ../QtScrcpy/QtScrcpyCore/include/adbprocess.h
+    ../QtScrcpy/QtScrcpyCore/src/adb/adbprocess.cpp
+    ../QtScrcpy/QtScrcpyCore/src/adb/adbprocessimpl.h
+    ../QtScrcpy/QtScrcpyCore/src/adb/adbprocessimpl.cpp
+)
+target_include_directories(file_handler_test PRIVATE
+    ../QtScrcpy/QtScrcpyCore/src/device/filehandler
+    ../QtScrcpy/QtScrcpyCore/include
+    ../QtScrcpy/QtScrcpyCore/src/adb
+)
+target_link_libraries(file_handler_test PRIVATE Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test)
+target_compile_definitions(file_handler_test PRIVATE FAKE_ADB_PATH="$<TARGET_FILE:qtscrcpy_fake_adb>")
+target_compile_definitions(file_handler_test PRIVATE TEST_APK_PATH="${CMAKE_SOURCE_DIR}/QtScrcpy/sndcpy/sndcpy.apk")
+add_dependencies(file_handler_test qtscrcpy_fake_adb)
+add_test(NAME file_handler COMMAND file_handler_test)
+set_tests_properties(file_handler PROPERTIES TIMEOUT 30)
+
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Network)
 add_executable(stream_disconnect_test streamdisconnecttest.cpp)
 target_include_directories(stream_disconnect_test PRIVATE

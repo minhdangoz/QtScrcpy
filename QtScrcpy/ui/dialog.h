@@ -107,6 +107,7 @@ private:
     QTimer m_discoveryTimeout;
     QMap<QString, QPointer<DeviceManagementPanel>> m_devicePanels;
     QString m_selectedSerial;
+    QString m_adbNotificationId;
     QSet<QString> m_mirroringSerials;
 };
 

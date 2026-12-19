@@ -29,12 +29,64 @@ int main(int argc, char *argv[])
     }
     const auto state = QJsonDocument::fromJson(stateFile.readAll()).object();
     const QString scenario = state.value("scenario").toString();
+    const QString installUser = QString::number(state.value("expectedUser").toInt(state.value("user").toInt(10)));
     QFile log(statePath + ".log");
     if (!log.open(QIODevice::WriteOnly | QIODevice::Append)) {
         return 91;
     }
     log.write(QJsonDocument(QJsonArray::fromStringList(args)).toJson(QJsonDocument::Compact) + '\n');
     log.close();
+    if (scenario == "file-handler" && args.size() >= 4 && args.at(0) == "-s" && args.at(1) == "DROP-SERIAL") {
+        if (args.mid(2) == QStringList({"shell", "am", "get-current-user"})) {
+            QThread::msleep(state.value("userDelayMs").toInt());
+            output(state.contains("userOutput") ? state.value("userOutput").toString().toUtf8()
+                                                 : QByteArray::number(state.value("user").toInt(10)) + '\n');
+            return state.value("userExitCode").toInt();
+        }
+        if (args.mid(2, 6) == QStringList({"shell", "pm", "list", "packages", "-u", "--user"})
+                && args.size() == 10 && args.at(8) == "all") {
+            if (state.value("packageQueryError").toBool()) {
+                output("error: device offline\n", stderr);
+                return 1;
+            }
+            if (state.value("packageQueryMalformed").toBool()) output("Error: permission denied\n");
+            else if (state.value("existing").toBool()) output("package:" + args.at(9).toUtf8() + '\n');
+            else if (state.value("substringOnly").toBool()) output("package:" + args.at(9).toUtf8() + ".other\n");
+            return 0;
+        }
+        if (args.mid(2, 4) == QStringList({"shell", "pm", "install-existing", "--user"}) && args.size() == 8
+                && args.at(6) == installUser && state.value("existing").toBool()) {
+            if (state.value("existingInstallError").toBool()) {
+                output("SecurityException: install not allowed\n", stderr);
+                return 1;
+            }
+            if (state.value("existingInstallMalformed").toBool()) output("Error: install failed\n");
+            else output("Package " + args.at(7).toUtf8() + " installed for user: " + args.at(6).toUtf8() + '\n');
+            return 0;
+        }
+        if ((args.at(2) == "install" || args.at(2) == "install-multiple") && args.size() >= 7
+                && args.mid(3, 2) == QStringList({"-r", "--user"})
+                && args.at(5) == installUser) {
+            // The installer must keep extracted files alive until ADB reads them.
+            QThread::msleep(30);
+            const QByteArray expected = state.contains("apkContents")
+                    ? QByteArray::fromBase64(state.value("apkContents").toString().toLatin1()) : QByteArray("test APK contents");
+            for (const auto &path : args.mid(6)) {
+                QFile apk(path);
+                if (!apk.open(QIODevice::ReadOnly) || apk.readAll() != expected) return 96;
+            }
+            if (state.value("fileInstallError").toBool()) {
+                output("Failure [INSTALL_FAILED_USER_RESTRICTED]\n", stderr);
+                return 1;
+            }
+            output("Success\n");
+            return 0;
+        }
+        if (args.at(2) == "push" && args.size() == 5 && QFile::exists(args.at(3))) {
+            output("1 file pushed\n");
+            return 0;
+        }
+    }
     if (args == QStringList({"devices"})) {
         if (scenario == "discovery-stall") QThread::sleep(10);
         output("List of devices attached\n");
@@ -75,7 +127,8 @@ int main(int argc, char *argv[])
         output(scenario == "bad-user" ? "unexpected output\n" : QByteArray::number(state.value("user").toInt(10)) + '\n');
         return 0;
     }
-    if (command.size() == 5 && command.at(0).startsWith("CLASSPATH=/data/local/tmp/qtscrcpy-app-catalog-")
+    if ((command.size() == 5 || (command.size() == 6 && command.last() == "all"))
+            && command.at(0).startsWith("CLASSPATH=/data/local/tmp/qtscrcpy-app-catalog-")
             && command.at(1) == "app_process" && command.at(3) == "com.qtscrcpy.AppCatalog") {
         if (scenario == "catalog-error") {
             output("SecurityException: permission denied\n", stderr);
@@ -100,15 +153,24 @@ int main(int argc, char *argv[])
             entry("com.android.settings", "Settings", true, false),
             entry("com.android.camera", "Camera", true, false)
         };
+        if (command.last() == "all") {
+            apps.append(QJsonObject{{"package", "com.example.service"}, {"label", "Background Service"},
+                                   {"system", false}, {"tv", false}, {"component", ""}, {"category", ""}});
+            apps.append(QJsonObject{{"package", "android"}, {"label", "Android System"},
+                                   {"system", true}, {"tv", false}, {"component", ""}, {"category", ""}});
+        }
         auto first = apps.at(0).toObject();
         if (scenario == "foreign-component") first["component"] = "com.other.app/.MainActivity";
         if (scenario == "invalid-category") first["category"] = "android.intent.category.HOME";
+        if (scenario == "missing-component") first["component"] = "";
+        if (scenario == "missing-category") first["category"] = "";
         if (scenario == "invalid-package") first["package"] = "com.example.alpha;reboot";
         if (scenario == "empty-label") first["label"] = "";
         if (scenario == "chunked-unicode") first["label"] = QString::fromUtf8("Ghi ch\xC3\xBA \xF0\x9F\x93\xB1");
         if (scenario == "missing-icon") first.remove("icon");
         apps[0] = first;
         if (scenario == "duplicate") apps.append(first);
+        if (scenario == "package-installed") apps.append(entry("com.example.new", "New App", false, false));
         if (scenario == "empty") apps = QJsonArray();
         QJsonObject root{{"version", 1}, {"user", state.value("user").toInt(10)}, {"apps", apps}};
         if (scenario == "user-mismatch") root["user"] = 99;

@@ -29,6 +29,7 @@ private:
 
 signals:
     void connectTo(int port);
+    void operationUpdated(const QString &id, const QString &message, int state);
 
 private:
     QPointer<QIODevice> m_outputDevice;
@@ -36,6 +37,7 @@ private:
     QProcess m_sndcpy;
     QVector<char> m_buffer;
     bool m_running = false;
+    QString m_operationSerial;
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
     QAudioOutput* m_audioOutput = nullptr;
 #else
