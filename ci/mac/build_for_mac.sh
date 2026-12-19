@@ -18,3 +18,7 @@ cmake -S "$project_root" -B "$build_dir" \
     "-DCMAKE_BUILD_TYPE=$build_mode" "-DCMAKE_OSX_ARCHITECTURES=$cmake_arch" \
     "-DCMAKE_OSX_DEPLOYMENT_TARGET=$deployment_target" "${cmake_args[@]}" "${@:3}"
 cmake --build "$build_dir" --config "$build_mode" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+bundle="$project_root/output/$cpu_arch/$build_mode/QtScrcpy.app"
+actual_target=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$bundle/Contents/Info.plist")
+[[ "$actual_target" == "$deployment_target" ]] || { echo "Unexpected bundle minimum macOS: $actual_target" >&2; exit 1; }
+lipo -verify_arch "$cmake_arch" "$bundle/Contents/MacOS/QtScrcpy"
