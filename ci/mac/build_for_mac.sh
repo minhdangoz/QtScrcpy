@@ -21,4 +21,4 @@ cmake --build "$build_dir" --config "$build_mode" --parallel "${CMAKE_BUILD_PARA
 bundle="$project_root/output/$cpu_arch/$build_mode/QtScrcpy.app"
 actual_target=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$bundle/Contents/Info.plist")
 [[ "$actual_target" == "$deployment_target" ]] || { echo "Unexpected bundle minimum macOS: $actual_target" >&2; exit 1; }
-lipo -verify_arch "$cmake_arch" "$bundle/Contents/MacOS/QtScrcpy"
+lipo "$bundle/Contents/MacOS/QtScrcpy" -verify_arch "$cmake_arch"
