@@ -11,8 +11,8 @@ pull requests and manual dispatches:
 | macOS 15 Apple Silicon | arm64 | 6.5.3 | DMG |
 
 All jobs build **Release**, run CTest, and upload the packaged file. A `v*` tag
-also uploads all five packages and `SHA256SUMS` to a draft GitHub release, only
-after every build succeeds. Review the draft before publishing. macOS bundles
+also publishes all five packages and `SHA256SUMS` to a GitHub release, only
+after every build succeeds. macOS bundles
 are ad-hoc signed, without Apple Developer ID signing or notarization.
 The minimum macOS version is 10.15 for Intel and 11.0 for Apple Silicon.
 
