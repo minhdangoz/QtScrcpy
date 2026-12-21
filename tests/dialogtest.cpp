@@ -20,7 +20,9 @@
 #include <QLabel>
 #include <QTimer>
 #include <QSettings>
+#include <QScreen>
 #include <QVBoxLayout>
+#include <QWindow>
 
 class DeviceDialogTest : public QObject
 {
@@ -141,6 +143,16 @@ private slots:
         QCOMPARE(panels.size(), 1);
         QPointer<DeviceManagementPanel> panelB = panels.first();
         QTRY_COMPARE(panelB->findChild<QTableWidget *>("appTable")->rowCount(), 7);
+        QVERIFY(!panelB->findChild<NotificationPanel *>());
+        QVERIFY(panelB->findChild<QLabel *>("appStatus")->isHidden());
+        QVERIFY(m_dialog->findChild<NotificationPanel *>());
+        const QSize available = m_dialog->windowHandle()->screen()->availableGeometry().size();
+        if (available.width() >= 1232 && available.height() >= 896) {
+            QCOMPARE(panelB->size(), QSize(1200, 840));
+        } else {
+            QVERIFY(panelB->width() <= qMax(available.width(), panelB->minimumWidth()));
+            QVERIFY(panelB->height() <= qMax(available.height(), panelB->minimumHeight()));
+        }
 
         setDevices({"SERIAL-B", "SERIAL-A"});
         refresh();
@@ -191,6 +203,36 @@ private slots:
         QTRY_VERIFY(oldPanel.isNull());
         m_control->click();
         QCOMPARE(m_dialog->findChildren<DeviceManagementPanel *>().size(), 1);
+    }
+
+    void deviceControlRestoresGeometryPerDevice()
+    {
+        auto &config = Config::getInstance();
+        const QString serial = m_serials->currentText();
+        const QString other = m_serials->itemText(1);
+        QVERIFY(!serial.isEmpty() && serial != other);
+        const auto otherGeometry = config.getDeviceControlGeometry(other);
+        const QRect mirror = config.getRect(serial);
+        m_control->click();
+        QPointer<DeviceManagementPanel> panel = m_dialog->findChild<DeviceManagementPanel *>();
+        QVERIFY(panel);
+        const QRect available = m_dialog->windowHandle()->screen()->availableGeometry();
+        panel->resize(QSize(1060, 760).boundedTo(available.size() - QSize(40, 40)));
+        // Leave room for the title bar that Qt reserves when restoring a window.
+        panel->move(available.topLeft() + QPoint(16, 26));
+        QCoreApplication::processEvents();
+        const QRect expected = panel->geometry();
+        panel->close();
+        QTRY_VERIFY(panel.isNull());
+        QSettings saved(m_directory.filePath("userdata.ini"), QSettings::IniFormat);
+        QVERIFY(!saved.value(serial + "/DeviceControlGeometry").toByteArray().isEmpty());
+        QCOMPARE(config.getDeviceControlGeometry(other), otherGeometry);
+        QCOMPARE(config.getRect(serial), mirror);
+
+        m_control->click();
+        panel = m_dialog->findChild<DeviceManagementPanel *>();
+        QVERIFY(panel);
+        QCOMPARE(panel->geometry(), expected);
     }
 
     void workspaceTabsRetainSettingsInSimpleMode()

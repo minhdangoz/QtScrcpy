@@ -59,6 +59,8 @@ public:
     QString getNickName(const QString &serial);
     void setRect(const QString &serial, const QRect &rc);
     QRect getRect(const QString &serial);
+    void setDeviceControlGeometry(const QString &serial, const QByteArray &geometry);
+    QByteArray getDeviceControlGeometry(const QString &serial) const;
 
     void deleteGroup(const QString &serial);
 

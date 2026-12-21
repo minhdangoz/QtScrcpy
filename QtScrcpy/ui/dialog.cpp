@@ -1010,7 +1010,13 @@ void Dialog::on_deviceControlBtn_clicked()
     auto panel = m_devicePanels.value(serial);
     if (!panel) {
         panel = new DeviceManagementPanel(serial, this);
-        if (auto *layout = qobject_cast<QVBoxLayout *>(panel->layout())) layout->insertWidget(1, new NotificationPanel(panel));
+        const auto geometry = Config::getInstance().getDeviceControlGeometry(serial);
+        if (!geometry.isEmpty()) panel->restoreGeometry(geometry);
+        const auto savePanelGeometry = [serial, panel]() {
+            Config::getInstance().setDeviceControlGeometry(serial, panel->saveGeometry());
+        };
+        connect(panel.data(), &QDialog::finished, panel.data(), savePanelGeometry);
+        connect(qApp, &QCoreApplication::aboutToQuit, panel.data(), savePanelGeometry);
         connect(panel.data(), &DeviceManagementPanel::operationUpdated, this, [serial](const QString &message, int state) {
             NotificationCenter::instance().post("apps/" + serial, serial + ": " + message, state);
         });

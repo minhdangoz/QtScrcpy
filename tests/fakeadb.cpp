@@ -123,7 +123,38 @@ int main(int argc, char *argv[])
             QThread::sleep(10);
         }
     }
+    if (command == QStringList({"pm", "list", "users"})) {
+        if (scenario == "users-denied") {
+            output("SecurityException: permission denied\n", stderr);
+            return 1;
+        }
+        output("Users:\r\n\tUserInfo{0:Owner:c13} running\r\n"
+               "\tUserInfo{10:Jimmy:410} running\n\tUserInfo{11:QA: TV:410}\n"
+               "\tUserInfo{12:Work:1030} running\n\tUserInfo{13:Paused:450}\n"
+               "\tUserInfo{13:Duplicate:410}\n\tUserInfo{bad:Invalid:410}\n");
+        return 0;
+    }
+    if (command.size() == 3 && command.mid(0, 2) == QStringList({"am", "switch-user"})) {
+        if (scenario == "switch-denied") {
+            output("Error: Failed to switch to user " + command.last().toUtf8() + "\n");
+            return 0;
+        }
+        if (scenario == "switch-pending") return 0;
+        auto updated = state;
+        updated[scenario == "switch-delayed" ? "pendingUser" : "user"] = command.last().toInt();
+        stateFile.close();
+        if (!stateFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) return 98;
+        stateFile.write(QJsonDocument(updated).toJson());
+        return 0;
+    }
     if (command == QStringList({"am", "get-current-user"})) {
+        if (state.contains("pendingUser")) {
+            auto updated = state;
+            updated["user"] = updated.take("pendingUser");
+            stateFile.close();
+            if (!stateFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) return 98;
+            stateFile.write(QJsonDocument(updated).toJson());
+        }
         output(scenario == "bad-user" ? "unexpected output\n" : QByteArray::number(state.value("user").toInt(10)) + '\n');
         return 0;
     }
@@ -158,8 +189,24 @@ int main(int argc, char *argv[])
                                    {"system", false}, {"tv", false}, {"component", ""}, {"category", ""}});
             apps.append(QJsonObject{{"package", "android"}, {"label", "Android System"},
                                    {"system", true}, {"tv", false}, {"component", ""}, {"category", ""}});
+            if (scenario == "gms") {
+                apps.append(QJsonObject{{"package", "com.google.android.gms"}, {"label", "Google Play services"},
+                                       {"system", true}, {"tv", false}, {"component", ""}, {"category", ""}});
+            }
+        }
+        for (int i = 0; i < apps.size(); ++i) {
+            auto app = apps.at(i).toObject();
+            const bool enabled = app.value("package").toString() != state.value("disabledPackage").toString();
+            app["enabled"] = enabled;
+            if (!enabled) {
+                app["component"] = "";
+                app["category"] = "";
+                app["tv"] = false;
+            }
+            apps[i] = app;
         }
         auto first = apps.at(0).toObject();
+        if (scenario == "missing-enabled") first.remove("enabled");
         if (scenario == "foreign-component") first["component"] = "com.other.app/.MainActivity";
         if (scenario == "invalid-category") first["category"] = "android.intent.category.HOME";
         if (scenario == "missing-component") first["component"] = "";
@@ -170,11 +217,15 @@ int main(int argc, char *argv[])
         if (scenario == "missing-icon") first.remove("icon");
         apps[0] = first;
         if (scenario == "duplicate") apps.append(first);
-        if (scenario == "package-installed") apps.append(entry("com.example.new", "New App", false, false));
+        if (scenario == "package-installed") {
+            auto added = entry("com.example.new", "New App", false, false);
+            added["enabled"] = true;
+            apps.append(added);
+        }
         if (scenario == "empty") apps = QJsonArray();
-        QJsonObject root{{"version", 1}, {"user", state.value("user").toInt(10)}, {"apps", apps}};
+        QJsonObject root{{"version", 2}, {"user", state.value("user").toInt(10)}, {"apps", apps}};
         if (scenario == "user-mismatch") root["user"] = 99;
-        if (scenario == "invalid-version") root["version"] = 2;
+        if (scenario == "invalid-version") root["version"] = 99;
         if (scenario == "malformed") {
             output("invalid-json\n");
             return 0;
@@ -197,6 +248,45 @@ int main(int argc, char *argv[])
         }
         return 0;
     }
+    if (command.size() == 3 && command.mid(0, 2) == QStringList({"dumpsys", "package"})) {
+        if (scenario == "version-error") {
+            output("Permission Denial\n");
+            return 0;
+        }
+        const QByteArray package = command.last().toUtf8();
+        if (package == "com.google.android.gms") {
+            output("  Scheme: \"version\"\nPackages:\n  Package [com.google.android.gms] (abc):\n"
+                   "    versionCode=264962115 minSdk=30 targetSdk=37\n"
+                   "    versionName=26.49.62 (180300-1040107430)\n"
+                   "    signatures=PackageSignatures{12fc492 version:3}\n"
+                   "Hidden system packages:\n  Package [com.google.android.gms] (def):\n"
+                   "    versionCode=231015112 minSdk=30 targetSdk=33\n"
+                   "    versionName=23.10.15 (180306-517566699)\n");
+        } else if (scenario == "headerless") {
+            output("versionCode=22 minSdk=30\nversionName=2.2\nversionCode=11 minSdk=29\nversionName=1.1\n");
+        } else {
+            if (scenario == "slow-version" && package == "com.example.alpha") QThread::msleep(900);
+            output("Packages:\n  Package [com.other] (aaa):\n    versionCode=123\n    versionName=wrong\n"
+                   "  Package [" + package + "] (bbb):\n    versionCode=4294967300 minSdk=23\n    versionName="
+                   + (package == "com.example.alpha" ? "1.2.3" : "4.5.6") + "\n");
+        }
+        return 0;
+    }
+    if (command.size() == 5 && command.first() == "pm" && command.at(2) == "--user"
+            && (command.at(1) == "enable" || command.at(1) == "disable-user")) {
+        const bool enable = command.at(1) == "enable";
+        if (scenario == "toggle-rejected") {
+            output("Package " + command.last().toUtf8() + " new state: default\n");
+            return 0;
+        }
+        auto updated = state;
+        updated["disabledPackage"] = enable ? QString() : command.last();
+        stateFile.close();
+        if (!stateFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) return 97;
+        stateFile.write(QJsonDocument(updated).toJson());
+        output("Package " + command.last().toUtf8() + " new state: " + (enable ? "enabled\n" : "disabled-user\n"));
+        return 0;
+    }
     if (command.size() == 12 && command.mid(0, 3) == QStringList({"am", "start", "--user"})) {
         output("Starting: Intent { act=android.intent.action.MAIN }\n");
         if (scenario == "launch-error") {
@@ -206,6 +296,10 @@ int main(int argc, char *argv[])
     }
     if (command.size() == 5 && command.mid(0, 3) == QStringList({"pm", "clear", "--user"})) {
         output(scenario == "clear-error" ? "Failed\n" : "Success\n");
+        return 0;
+    }
+    if (command.size() == 5 && command.mid(0, 3) == QStringList({"pm", "uninstall", "--user"})) {
+        output(scenario == "uninstall-error" ? "Failure [DELETE_FAILED_DEVICE_POLICY_MANAGER]\n" : "Success\n");
         return 0;
     }
     output("Unexpected fake adb command\n", stderr);

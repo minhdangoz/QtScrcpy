@@ -110,22 +110,43 @@ prefers the version already on the device; use an explicit ADB install when you 
 
 Select a device in the list (or the serial selector), then click **Device control**.
 The panel stays bound to that serial even when the device list refreshes or another device is selected.
+Device control remembers its last size and position for each serial in `userdata.ini`, independently
+of the mirror window. Closing the panel or quitting QtScrcpy saves the layout.
 If the selected device disappears, selection is cleared instead of silently switching devices.
 
-The **App management** tab loads all installed packages in the background and caches the list, labels
+The row below **Android user** lists users from `pm list users`. Click a name to switch the device
+with `am switch-user <ID>`. The panel highlights the user confirmed by `am get-current-user` and
+reloads their apps before enabling package actions. Managed profiles and disabled users are dimmed.
+If Android denies access to the user list, app management remains available for the current user.
+Use **Refresh** after changing users outside the panel.
+
+**App management** loads all installed packages in the background and caches the list, labels
 and decoded icons in memory for the session (up to 64 MiB, keyed by device serial and Android user).
-JSON parsing and icon decoding run on a worker thread. The default view is **Launchable apps**;
-switch to **All packages** to also see background-only, system and disabled packages for that user.
+JSON parsing and icon decoding run on a worker thread. The default **Launchable apps** view also
+includes Google Play services (`com.google.android.gms`) when installed, even without a launcher.
+Switch to **All packages** to see other background-only, system and disabled packages for that user.
 Changing the view, searching, filtering by User/System type and sorting use the cached list without
 ADB queries or icon decoding. Each package appears once, with its Android label and icon.
 Reopening the panel checks the current Android user before reusing the cache. **Refresh** explicitly
 reloads packages from the device; the previous list stays visible while loading and is replaced on
-success. Refresh after installing/removing apps or switching Android users.
+success. Refresh after installing or removing apps outside the panel.
+
+Selecting a package loads its version name and code with a background `dumpsys package` query.
+The details card shows **Current** and, for updated system apps, **System image** when Android
+reports the preinstalled version. Results are reused until the list reloads or the panel closes.
+**Disable…** and **Enable…** ask for confirmation and use `pm disable-user` and `pm enable`
+for the displayed user. The panel reloads launcher availability after the change and switches to
+**All packages** if needed to keep the disabled app accessible.
+
 Select a launchable app and click **Open app**, or double-click its row.
 The selected launcher component is opened directly, including TV-only apps and activity aliases.
-Packages without an enabled launcher display **None** in the Launcher column and cannot be opened.
+The Launcher column shows **Disabled** for disabled packages and **None** for enabled packages
+without a launcher. Neither can be opened.
 **Clear data…** requires confirmation showing the package, serial and Android user, and permanently
-deletes that app's data and sign-in state for that user. Refresh after switching Android users.
+deletes that app's data and sign-in state for that user.
+**Uninstall…** asks for confirmation before running `pm uninstall --user <ID> <package>` for the
+displayed Android user. This removes the package and its data for that user, including packages
+without a launcher. Removing system packages can break device features.
 
 ADB commands run asynchronously with a 30-second timeout. Connection, authorization and Android
 policy errors appear in the panel. The bundled read-only catalog DEX runs as ADB shell via

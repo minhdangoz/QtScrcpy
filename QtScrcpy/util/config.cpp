@@ -105,6 +105,7 @@
 #define SERIAL_WINDOW_RECT_KEY_W "WindowRectW"
 #define SERIAL_WINDOW_RECT_KEY_H "WindowRectH"
 #define SERIAL_WINDOW_RECT_KEY_DEF -1
+#define SERIAL_DEVICE_CONTROL_GEOMETRY_KEY "DeviceControlGeometry"
 #define SERIAL_NICK_NAME_KEY "NickName"
 #define SERIAL_NICK_NAME_DEF "Phone"
 
@@ -251,6 +252,17 @@ QRect Config::getRect(const QString &serial)
     rc.setHeight(m_userData->value(SERIAL_WINDOW_RECT_KEY_H, SERIAL_WINDOW_RECT_KEY_DEF).toInt());
     m_userData->endGroup();
     return rc;
+}
+
+void Config::setDeviceControlGeometry(const QString &serial, const QByteArray &geometry)
+{
+    m_userData->setValue(serial + '/' + SERIAL_DEVICE_CONTROL_GEOMETRY_KEY, geometry);
+    m_userData->sync();
+}
+
+QByteArray Config::getDeviceControlGeometry(const QString &serial) const
+{
+    return m_userData->value(serial + '/' + SERIAL_DEVICE_CONTROL_GEOMETRY_KEY).toByteArray();
 }
 
 void Config::setNickName(const QString &serial, const QString &name)

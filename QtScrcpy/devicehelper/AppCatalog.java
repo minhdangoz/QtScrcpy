@@ -82,6 +82,7 @@ public final class AppCatalog {
             }
             JSONObject app = new JSONObject();
             app.put("package", activity.packageName);
+            app.put("enabled", activity.applicationInfo.enabled);
             CharSequence label;
             try {
                 label = resolve.loadLabel(pm);
@@ -107,6 +108,7 @@ public final class AppCatalog {
             }
             JSONObject app = new JSONObject();
             app.put("package", application.packageName);
+            app.put("enabled", application.enabled);
             CharSequence label;
             try {
                 label = application.loadLabel(pm);
@@ -141,7 +143,7 @@ public final class AppCatalog {
                 collectInstalled(pm, apps);
             }
             JSONObject result = new JSONObject();
-            result.put("version", 1);
+            result.put("version", 2);
             result.put("user", userId);
             result.put("apps", new JSONArray(apps.values()));
             System.out.println(result.toString());

@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -29,6 +30,9 @@ private:
     QPushButton *m_refresh = nullptr;
     QPushButton *m_open = nullptr;
     QPushButton *m_clear = nullptr;
+    QPushButton *m_uninstall = nullptr;
+    QPushButton *m_toggle = nullptr;
+    QLabel *m_version = nullptr;
     QLabel *m_status = nullptr;
 
     void state(const QString &scenario, int user = 10)
@@ -48,6 +52,9 @@ private:
         m_refresh = m_panel->findChild<QPushButton *>("refreshAppsButton");
         m_open = m_panel->findChild<QPushButton *>("openAppButton");
         m_clear = m_panel->findChild<QPushButton *>("clearDataButton");
+        m_uninstall = m_panel->findChild<QPushButton *>("uninstallButton");
+        m_toggle = m_panel->findChild<QPushButton *>("togglePackageButton");
+        m_version = m_panel->findChild<QLabel *>("selectedAppVersion");
         m_status = m_panel->findChild<QLabel *>("appStatus");
         m_panel->show();
     }
@@ -81,16 +88,17 @@ private:
     }
 
     void answerConfirmation(QMessageBox::StandardButton answer, bool disconnect = false,
-                            const QString &package = QStringLiteral("com.example.alpha"))
+                            const QString &package = QStringLiteral("com.example.alpha"),
+                            const QString &title = QStringLiteral("Clear app data"))
     {
-        QTimer::singleShot(0, m_panel.get(), [this, answer, disconnect, package]() {
+        QTimer::singleShot(0, m_panel.get(), [this, answer, disconnect, package, title]() {
             auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            if (!box) {
-                qFatal("Clear data confirmation was not shown");
+            if (!box || box->windowTitle() != title) {
+                qFatal("Expected package action confirmation was not shown");
             }
             if (!box->text().contains("TEST-SERIAL") || !box->text().contains(package)
                     || !box->text().contains("10") || box->defaultButton() != box->button(QMessageBox::Cancel)) {
-                qFatal("Clear data confirmation did not identify the target or default to Cancel");
+                qFatal("Confirmation did not identify the target or default to Cancel");
             }
             if (disconnect) {
                 m_panel->setDeviceAvailable(false);
@@ -134,7 +142,7 @@ private slots:
         QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(m_status->text().startsWith("Apps loaded"));
         QVERIFY(m_panel->findChild<QLabel *>("deviceLabel")->text().contains("Android user: 10"));
-        QCOMPARE(commands().size(), 3);
+        QCOMPARE(commands().size(), 4);
         for (const auto &command : commands()) {
             QCOMPARE(command.mid(0, 2), QStringList({"-s", "TEST-SERIAL"}));
             QVERIFY(!command.contains("packages"));
@@ -142,6 +150,86 @@ private slots:
                 QCOMPARE(command.mid(6), QStringList({"com.qtscrcpy.AppCatalog", "10", "all"}));
             }
         }
+    }
+
+    void switchAndroidUser()
+    {
+        createPanel("switch-delayed");
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        auto *users = m_panel->findChild<QTabBar *>("userProfiles");
+        QVERIFY(users && users->isVisible());
+        QCOMPARE(users->count(), 5);
+        QCOMPARE(users->tabData(users->currentIndex()).toInt(), 10);
+        QVERIFY(users->tabText(2).contains("QA: TV"));
+        QVERIFY(!users->isTabEnabled(3));
+        QVERIFY(!users->isTabEnabled(4));
+        QTest::mouseClick(users, Qt::LeftButton, Qt::NoModifier, users->tabRect(1).center());
+        QTest::mouseClick(users, Qt::LeftButton, Qt::NoModifier, users->tabRect(3).center());
+        QCOMPARE(commands().size(), 4);
+        QVERIFY(select("com.example.alpha"));
+        QTest::mouseClick(users, Qt::LeftButton, Qt::NoModifier, users->tabRect(0).center());
+        QVERIFY(!m_open->isEnabled());
+        QVERIFY(!m_toggle->isEnabled());
+        QVERIFY(!m_clear->isEnabled());
+        QVERIFY(!m_uninstall->isEnabled());
+        QVERIFY(!users->isEnabled());
+        QCOMPARE(m_table->rowCount(), 0);
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        const auto calls = commands();
+        QCOMPARE(calls.at(4), QStringList({"-s", "TEST-SERIAL", "shell", "am", "switch-user", "0"}));
+        QCOMPARE(calls.at(5).mid(3), QStringList({"am", "get-current-user"}));
+        QCOMPARE(calls.at(6), calls.at(5));
+        QCOMPARE(calls.last().mid(6), QStringList({"com.qtscrcpy.AppCatalog", "0", "all"}));
+        QVERIFY(users->isEnabled());
+        QCOMPARE(users->tabData(users->currentIndex()).toInt(), 0);
+        QVERIFY(m_panel->findChild<QLabel *>("deviceLabel")->text().contains("Android user: 0"));
+        QVERIFY(!m_clear->isEnabled());
+        QVERIFY(select("com.example.alpha"));
+        m_open->click();
+        QTRY_VERIFY(m_status->text().startsWith("Launch requested"));
+        const auto launch = commands().last();
+        QCOMPARE(launch.at(launch.indexOf("--user") + 1), QString("0"));
+    }
+
+    void userSwitchDenied()
+    {
+        createPanel("switch-denied");
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        auto *users = m_panel->findChild<QTabBar *>("userProfiles");
+        QTest::mouseClick(users, Qt::LeftButton, Qt::NoModifier, users->tabRect(2).center());
+        QTRY_VERIFY(m_status->text().contains("Cannot switch to Android user 11"));
+        QVERIFY(m_status->isVisible());
+        QCOMPARE(users->tabData(users->currentIndex()).toInt(), 10);
+        QCOMPARE(commands().last().mid(6), QStringList({"com.qtscrcpy.AppCatalog", "10", "all"}));
+        QVERIFY(select("com.example.alpha"));
+        QVERIFY(m_open->isEnabled());
+    }
+
+    void userSwitchInterrupted()
+    {
+        createPanel("switch-pending");
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        auto *users = m_panel->findChild<QTabBar *>("userProfiles");
+        QTest::mouseClick(users, Qt::LeftButton, Qt::NoModifier, users->tabRect(2).center());
+        QTRY_VERIFY(commands().size() >= 6);
+        m_panel->setDeviceAvailable(false);
+        m_panel->setDeviceAvailable(true);
+        QTRY_VERIFY(m_status->text().contains("interrupted"));
+        QVERIFY(!m_clear->isEnabled());
+        QCOMPARE(m_table->rowCount(), 0);
+        state("", 11);
+        m_refresh->click();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QCOMPARE(users->tabData(users->currentIndex()).toInt(), 11);
+    }
+
+    void userListDeniedStillLoadsApps()
+    {
+        createPanel("users-denied");
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QVERIFY(m_panel->findChild<QTabBar *>("userProfiles")->isHidden());
+        QVERIFY(select("com.example.alpha"));
+        QVERIFY(m_open->isEnabled());
     }
 
     void filterSortAndHiddenSelection()
@@ -263,7 +351,7 @@ private slots:
         QVERIFY(!m_refresh->isEnabled());
         QTRY_VERIFY(m_status->text().startsWith("Launch requested"));
         const auto recorded = commands();
-        QCOMPARE(recorded.size(), 4);
+        QCOMPARE(recorded.size(), 5);
         const auto launch = recorded.last();
         QCOMPARE(launch.mid(0, 3), QStringList({"-s", "TEST-SERIAL", "shell"}));
         QVERIFY(launch.contains(category));
@@ -282,6 +370,129 @@ private slots:
             QVERIFY(!command.contains("packages"));
             QVERIFY(!command.contains("resolve-activity"));
         }
+    }
+
+    void googlePlayServicesVisibleWithoutLauncher()
+    {
+        createPanel("gms");
+        QTRY_COMPARE(m_table->rowCount(), 8);
+        const QString package = QStringLiteral("com.google.android.gms");
+        QCOMPARE(m_panel->findChild<QLabel *>("appCount")->text(), QString("6 / 6 apps"));
+        QVERIFY(select(package));
+        QCOMPARE(m_table->item(m_table->currentRow(), 2)->text(), QString("None"));
+        QVERIFY(!m_open->isEnabled());
+        QVERIFY(m_clear->isEnabled());
+        QVERIFY(m_uninstall->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(m_table, "cellDoubleClicked", Qt::DirectConnection,
+                                         Q_ARG(int, m_table->currentRow()), Q_ARG(int, 0)));
+        QVERIFY(m_clear->isEnabled());
+        m_panel->findChild<QLineEdit *>("appSearch")->setText(package);
+        QCOMPARE(m_panel->findChild<QLabel *>("appCount")->text(), QString("1 / 6 apps"));
+        auto *type = m_panel->findChild<QComboBox *>("appTypeFilter");
+        type->setCurrentIndex(1);
+        QVERIFY(!select(package));
+        QVERIFY(!m_uninstall->isEnabled());
+        type->setCurrentIndex(2);
+        QVERIFY(select(package));
+        QCOMPARE(commands().size(), 4);
+    }
+
+    void selectedPackageVersions()
+    {
+        createPanel("gms");
+        QTRY_COMPARE(m_table->rowCount(), 8);
+        QVERIFY(select("com.google.android.gms"));
+        QTRY_COMPARE(m_version->text(), QString("Current: 26.49.62 (180300-1040107430)  ·  versionCode 264962115\n"
+                                                "System image: 23.10.15 (180306-517566699)  ·  versionCode 231015112"));
+        QCOMPARE(commands().last(), QStringList({"-s", "TEST-SERIAL", "shell", "dumpsys", "package", "com.google.android.gms"}));
+        const QString screenshot = qEnvironmentVariable("QTSCRCPY_TEST_VERSION_SCREENSHOT");
+        if (!screenshot.isEmpty()) QVERIFY(m_panel->grab().save(screenshot));
+        QVERIFY(select("com.example.alpha"));
+        QTRY_COMPARE(m_version->text(), QString("Current: 1.2.3  ·  versionCode 4294967300"));
+        QVERIFY(select("com.google.android.gms"));
+        QVERIFY(m_version->text().contains("System image:"));
+        QCOMPARE(commands().size(), 6);
+        m_panel->setDeviceAvailable(false);
+        QVERIFY(m_version->isHidden());
+        QVERIFY(!m_toggle->isEnabled());
+    }
+
+    void versionSelectionChangesAndErrors()
+    {
+        createPanel("slow-version");
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QVERIFY(select("com.example.alpha"));
+        QTRY_COMPARE(commands().size(), 5);
+        QVERIFY(m_open->isEnabled());
+        QVERIFY(select("com.example.tv"));
+        QTRY_COMPARE(m_version->text(), QString("Current: 4.5.6  ·  versionCode 4294967300"));
+        state("version-error");
+        QVERIFY(select("com.android.settings"));
+        QTRY_COMPARE(m_version->text(), QString("Version unavailable"));
+        QVERIFY(m_open->isEnabled());
+        state("headerless");
+        m_refresh->click();
+        QTRY_COMPARE(m_version->text(), QString("Current: 2.2  ·  versionCode 22\nOther version: 1.1  ·  versionCode 11"));
+    }
+
+    void togglePackage_data()
+    {
+        QTest::addColumn<QString>("package");
+        QTest::addColumn<bool>("launcher");
+        QTest::newRow("user-launcher") << "com.example.alpha" << true;
+        QTest::newRow("system-no-launcher") << "com.google.android.gms" << false;
+    }
+
+    void togglePackage()
+    {
+        QFETCH(QString, package);
+        QFETCH(bool, launcher);
+        createPanel("gms");
+        QTRY_COMPARE(m_table->rowCount(), 8);
+        if (!launcher) {
+            m_panel.reset();
+            createPanel("gms");
+            QTRY_VERIFY(m_status->text().startsWith("Apps loaded from cache"));
+        }
+        m_table->sortItems(0, Qt::DescendingOrder);
+        QVERIFY(select(package));
+        QCOMPARE(m_toggle->text(), QString("Disable…"));
+        answerConfirmation(QMessageBox::Yes, false, package, "Disable package");
+        m_toggle->click();
+        QVERIFY(!m_toggle->isEnabled());
+        QTRY_VERIFY(m_status->text().startsWith("Disabled") && m_toggle->isEnabled());
+        QVERIFY(commands().contains(QStringList({"-s", "TEST-SERIAL", "shell", "pm", "disable-user", "--user", "10", package})));
+        QCOMPARE(m_panel->findChild<QLabel *>("selectedAppPackage")->text(), package);
+        QCOMPARE(m_table->item(m_table->currentRow(), 2)->text(), QString("Disabled"));
+        QVERIFY(!m_open->isEnabled());
+        QCOMPARE(m_toggle->text(), QString("Enable…"));
+        answerConfirmation(QMessageBox::Yes, false, package, "Enable package");
+        m_toggle->click();
+        QTRY_VERIFY(m_status->text().startsWith("Enabled") && m_toggle->isEnabled());
+        QVERIFY(commands().contains(QStringList({"-s", "TEST-SERIAL", "shell", "pm", "enable", "--user", "10", package})));
+        QCOMPARE(m_panel->findChild<QLabel *>("selectedAppPackage")->text(), package);
+        QCOMPARE(m_toggle->text(), QString("Disable…"));
+        QCOMPARE(m_open->isEnabled(), launcher);
+    }
+
+    void togglePackageCancelledOrRejected()
+    {
+        createPanel("toggle-rejected");
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        const QString package = QStringLiteral("com.example.alpha");
+        QVERIFY(select(package));
+        answerConfirmation(QMessageBox::Cancel, false, package, "Disable package");
+        m_toggle->click();
+        QCOMPARE(commands().size(), 4);
+        answerConfirmation(QMessageBox::Yes, false, package, "Disable package");
+        m_toggle->click();
+        QTRY_VERIFY(m_status->text().contains("Could not change state"));
+        QCOMPARE(m_toggle->text(), QString("Disable…"));
+        QVERIFY(m_open->isEnabled());
+        answerConfirmation(QMessageBox::Yes, true, package, "Disable package");
+        m_toggle->click();
+        QVERIFY(!m_toggle->isEnabled());
+        QCOMPARE(commands().size(), 5);
     }
 
     void allPackagesAndReturnToLaunchableApps()
@@ -333,19 +544,20 @@ private slots:
     {
         createPanel();
         QTRY_COMPARE(m_table->rowCount(), 7);
-        QCOMPARE(commands().size(), 3);
+        QCOMPARE(commands().size(), 4);
         m_panel.reset();
         createPanel();
         QTRY_VERIFY(m_status->text().startsWith("Apps loaded from cache"));
         QCOMPARE(m_table->rowCount(), 7);
-        QCOMPARE(commands().size(), 4);
-        QCOMPARE(commands().last(), QStringList({"-s", "TEST-SERIAL", "shell", "am", "get-current-user"}));
+        QCOMPARE(commands().size(), 6);
+        QCOMPARE(commands().at(4), QStringList({"-s", "TEST-SERIAL", "shell", "am", "get-current-user"}));
+        QCOMPARE(commands().last(), QStringList({"-s", "TEST-SERIAL", "shell", "pm", "list", "users"}));
         auto *scope = m_panel->findChild<QComboBox *>("appScopeFilter");
         scope->setCurrentIndex(1);
         m_table->sortItems(0, Qt::DescendingOrder);
         m_panel->findChild<QLineEdit *>("appSearch")->setText("service");
         QVERIFY(select("com.example.service"));
-        QCOMPARE(commands().size(), 4);
+        QCOMPARE(commands().size(), 6);
         state("package-installed");
         m_refresh->click();
         // Keep browsing the existing cache while the replacement loads.
@@ -356,14 +568,14 @@ private slots:
         QVERIFY(!m_clear->isEnabled());
         QTRY_COMPARE(m_table->rowCount(), 8);
         QTRY_VERIFY(m_refresh->isEnabled());
-        QCOMPARE(commands().size(), 7);
+        QCOMPARE(commands().size(), 10);
         m_panel->findChild<QLineEdit *>("appSearch")->clear();
         QVERIFY(select("com.example.new"));
         m_panel.reset();
         createPanel();
         QTRY_VERIFY(m_status->text().startsWith("Apps loaded from cache"));
         QCOMPARE(m_table->rowCount(), 8);
-        QCOMPARE(commands().size(), 8);
+        QCOMPARE(commands().size(), 12);
         QVERIFY(select("com.example.new"));
     }
 
@@ -374,7 +586,7 @@ private slots:
         m_panel.reset();
         createPanel(QString(), "TEST-SERIAL", 11);
         QTRY_COMPARE(m_table->rowCount(), 7);
-        QCOMPARE(commands().size(), 6);
+        QCOMPARE(commands().size(), 8);
         QVERIFY(m_panel->findChild<QLabel *>("deviceLabel")->text().contains("Android user: 11"));
         QCOMPARE(commands().last().mid(6), QStringList({"com.qtscrcpy.AppCatalog", "11", "all"}));
     }
@@ -386,13 +598,13 @@ private slots:
         m_panel.reset();
         createPanel(QString(), "OTHER-SERIAL");
         QTRY_COMPARE(m_table->rowCount(), 7);
-        QCOMPARE(commands().size(), 6);
+        QCOMPARE(commands().size(), 8);
         QCOMPARE(commands().last().mid(0, 2), QStringList({"-s", "OTHER-SERIAL"}));
         m_panel->setDeviceAvailable(false);
         m_panel.reset();
         createPanel();
         QTRY_VERIFY(m_status->text().startsWith("Apps loaded from cache"));
-        QCOMPARE(commands().size(), 7);
+        QCOMPARE(commands().size(), 10);
     }
 
     void reconnectInvalidatesReopenCache()
@@ -404,14 +616,14 @@ private slots:
         m_panel.reset();
         createPanel();
         QTRY_COMPARE(m_table->rowCount(), 7);
-        QCOMPARE(commands().size(), 6);
+        QCOMPARE(commands().size(), 8);
         QVERIFY(!m_status->text().contains("from cache"));
     }
 
     void allPackagesRejectInvalidLaunchers_data()
     {
         QTest::addColumn<QString>("scenario");
-        for (const auto &name : {"missing-component", "missing-category", "foreign-component", "invalid-category", "invalid-package"}) {
+        for (const auto &name : {"missing-component", "missing-category", "foreign-component", "invalid-category", "invalid-package", "missing-enabled"}) {
             QTest::newRow(name) << QString::fromLatin1(name);
         }
     }
@@ -461,11 +673,58 @@ private slots:
         answerConfirmation(confirm ? QMessageBox::Yes : QMessageBox::Cancel, disconnect);
         m_clear->click();
         if (!confirm || disconnect) {
-            QCOMPARE(commands().size(), 3);
+            QCOMPARE(commands().size(), 4);
         } else {
             QTRY_VERIFY(m_status->text().contains(scenario.isEmpty() ? "Data cleared" : "Could not clear"));
             QCOMPARE(commands().last(), QStringList({"-s", "TEST-SERIAL", "shell", "pm", "clear", "--user", "10", "com.example.alpha"}));
         }
+    }
+
+    void uninstallNonLauncherForDisplayedUser()
+    {
+        createPanel("gms");
+        QTRY_COMPARE(m_table->rowCount(), 8);
+        const QString package = QStringLiteral("com.google.android.gms");
+        m_table->sortItems(0, Qt::DescendingOrder);
+        QVERIFY(select(package));
+        answerConfirmation(QMessageBox::Yes, false, package, "Uninstall package");
+        m_uninstall->click();
+        QVERIFY(!m_uninstall->isEnabled());
+        QVERIFY(!m_clear->isEnabled());
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().last(), QStringList({"-s", "TEST-SERIAL", "shell", "pm", "uninstall", "--user", "10", package}));
+        QCOMPARE(m_status->text(), QString("Uninstalled com.google.android.gms for Android user 10."));
+        QCOMPARE(m_panel->findChild<QLabel *>("appCount")->text(), QString("5 / 5 apps"));
+        QVERIFY(!m_uninstall->isEnabled());
+        m_panel->findChild<QComboBox *>("appScopeFilter")->setCurrentIndex(1);
+        QVERIFY(!select(package));
+        QVERIFY(select("com.example.service"));
+        QVERIFY(m_uninstall->isEnabled());
+        m_panel.reset();
+        createPanel();
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        QCOMPARE(commands().size(), 9); // A fresh catalog replaces the pre-uninstall cache.
+    }
+
+    void uninstallCancelledOrRejected()
+    {
+        createPanel("uninstall-error");
+        QTRY_COMPARE(m_table->rowCount(), 7);
+        const QString package = QStringLiteral("com.example.alpha");
+        QVERIFY(select(package));
+        answerConfirmation(QMessageBox::Cancel, false, package, "Uninstall package");
+        m_uninstall->click();
+        QCOMPARE(commands().size(), 4);
+        answerConfirmation(QMessageBox::Yes, false, package, "Uninstall package");
+        m_uninstall->click();
+        QTRY_VERIFY(m_status->text().contains("DELETE_FAILED_DEVICE_POLICY_MANAGER"));
+        QCOMPARE(m_table->rowCount(), 7);
+        QVERIFY(select(package));
+        QVERIFY(m_uninstall->isEnabled());
+        answerConfirmation(QMessageBox::Yes, true, package, "Uninstall package");
+        m_uninstall->click();
+        QVERIFY(!m_uninstall->isEnabled());
+        QCOMPARE(commands().size(), 5);
     }
 
     void loadFailures_data()
@@ -510,11 +769,13 @@ private slots:
         m_panel->setDeviceAvailable(true);
         QVERIFY(!m_open->isEnabled());
         QVERIFY(!m_clear->isEnabled());
+        QVERIFY(!m_panel->findChild<QTabBar *>("userProfiles")->isEnabled());
         state("", 11);
         m_refresh->click();
         QTRY_VERIFY(m_refresh->isEnabled());
         QTRY_COMPARE(m_table->rowCount(), 7);
         QVERIFY(m_panel->findChild<QLabel *>("deviceLabel")->text().contains("Android user: 11"));
+        QVERIFY(m_panel->findChild<QTabBar *>("userProfiles")->isEnabled());
         QVERIFY(select("com.example.alpha"));
         QVERIFY(m_open->isEnabled());
     }
