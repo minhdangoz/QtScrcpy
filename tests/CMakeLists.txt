@@ -29,6 +29,10 @@ target_include_directories(device_management_test PRIVATE
     ../QtScrcpy/QtScrcpyCore/src/adb
 )
 target_link_libraries(device_management_test PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Test)
+if(MSVC)
+    # Compile the panel and its Unicode literals with the same encoding as the app.
+    target_compile_options(device_management_test PRIVATE /utf-8)
+endif()
 target_compile_definitions(device_management_test PRIVATE FAKE_ADB_PATH="$<TARGET_FILE:qtscrcpy_fake_adb>")
 add_dependencies(device_management_test qtscrcpy_fake_adb)
 add_test(NAME device_management COMMAND device_management_test -o -,txt -o "${CMAKE_CURRENT_BINARY_DIR}/device_management.txt,txt")
