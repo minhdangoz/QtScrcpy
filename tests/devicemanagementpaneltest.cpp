@@ -89,16 +89,18 @@ private:
 
     void answerConfirmation(QMessageBox::StandardButton answer, bool disconnect = false,
                             const QString &package = QStringLiteral("com.example.alpha"),
-                            const QString &title = QStringLiteral("Clear app data"))
+                            const QString &prompt = QStringLiteral("Delete all app data"))
     {
-        QTimer::singleShot(0, m_panel.get(), [this, answer, disconnect, package, title]() {
+        QTimer::singleShot(0, m_panel.get(), [this, answer, disconnect, package, prompt]() {
             auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            if (!box || box->windowTitle() != title) {
-                qFatal("Expected package action confirmation was not shown");
-            }
-            if (!box->text().contains("TEST-SERIAL") || !box->text().contains(package)
-                    || !box->text().contains("10") || box->defaultButton() != box->button(QMessageBox::Cancel)) {
-                qFatal("Confirmation did not identify the target or default to Cancel");
+            // macOS ignores QMessageBox window titles. Check the visible action and exact target.
+            if (!box) qFatal("Expected a modal package confirmation");
+            const QString target = QStringLiteral("\n\nPackage: %1\nDevice: TEST-SERIAL\nAndroid user: 10").arg(package);
+            if (!box->text().startsWith(prompt) || !box->text().endsWith(target)
+                    || !box->button(answer) || !box->button(QMessageBox::Cancel)
+                    || box->defaultButton() != box->button(QMessageBox::Cancel)) {
+                box->reject();
+                QFAIL("Unexpected package action, target or confirmation buttons");
             }
             if (disconnect) {
                 m_panel->setDeviceAvailable(false);
@@ -457,7 +459,7 @@ private slots:
         m_table->sortItems(0, Qt::DescendingOrder);
         QVERIFY(select(package));
         QCOMPARE(m_toggle->text(), QString("Disable…"));
-        answerConfirmation(QMessageBox::Yes, false, package, "Disable package");
+        answerConfirmation(QMessageBox::Yes, false, package, "Disable this package");
         m_toggle->click();
         QVERIFY(!m_toggle->isEnabled());
         QTRY_VERIFY(m_status->text().startsWith("Disabled") && m_toggle->isEnabled());
@@ -466,7 +468,7 @@ private slots:
         QCOMPARE(m_table->item(m_table->currentRow(), 2)->text(), QString("Disabled"));
         QVERIFY(!m_open->isEnabled());
         QCOMPARE(m_toggle->text(), QString("Enable…"));
-        answerConfirmation(QMessageBox::Yes, false, package, "Enable package");
+        answerConfirmation(QMessageBox::Yes, false, package, "Enable this package");
         m_toggle->click();
         QTRY_VERIFY(m_status->text().startsWith("Enabled") && m_toggle->isEnabled());
         QVERIFY(commands().contains(QStringList({"-s", "TEST-SERIAL", "shell", "pm", "enable", "--user", "10", package})));
@@ -481,15 +483,15 @@ private slots:
         QTRY_COMPARE(m_table->rowCount(), 7);
         const QString package = QStringLiteral("com.example.alpha");
         QVERIFY(select(package));
-        answerConfirmation(QMessageBox::Cancel, false, package, "Disable package");
+        answerConfirmation(QMessageBox::Cancel, false, package, "Disable this package");
         m_toggle->click();
         QCOMPARE(commands().size(), 4);
-        answerConfirmation(QMessageBox::Yes, false, package, "Disable package");
+        answerConfirmation(QMessageBox::Yes, false, package, "Disable this package");
         m_toggle->click();
         QTRY_VERIFY(m_status->text().contains("Could not change state"));
         QCOMPARE(m_toggle->text(), QString("Disable…"));
         QVERIFY(m_open->isEnabled());
-        answerConfirmation(QMessageBox::Yes, true, package, "Disable package");
+        answerConfirmation(QMessageBox::Yes, true, package, "Disable this package");
         m_toggle->click();
         QVERIFY(!m_toggle->isEnabled());
         QCOMPARE(commands().size(), 5);
@@ -687,7 +689,7 @@ private slots:
         const QString package = QStringLiteral("com.google.android.gms");
         m_table->sortItems(0, Qt::DescendingOrder);
         QVERIFY(select(package));
-        answerConfirmation(QMessageBox::Yes, false, package, "Uninstall package");
+        answerConfirmation(QMessageBox::Yes, false, package, "Uninstall this package");
         m_uninstall->click();
         QVERIFY(!m_uninstall->isEnabled());
         QVERIFY(!m_clear->isEnabled());
@@ -712,16 +714,16 @@ private slots:
         QTRY_COMPARE(m_table->rowCount(), 7);
         const QString package = QStringLiteral("com.example.alpha");
         QVERIFY(select(package));
-        answerConfirmation(QMessageBox::Cancel, false, package, "Uninstall package");
+        answerConfirmation(QMessageBox::Cancel, false, package, "Uninstall this package");
         m_uninstall->click();
         QCOMPARE(commands().size(), 4);
-        answerConfirmation(QMessageBox::Yes, false, package, "Uninstall package");
+        answerConfirmation(QMessageBox::Yes, false, package, "Uninstall this package");
         m_uninstall->click();
         QTRY_VERIFY(m_status->text().contains("DELETE_FAILED_DEVICE_POLICY_MANAGER"));
         QCOMPARE(m_table->rowCount(), 7);
         QVERIFY(select(package));
         QVERIFY(m_uninstall->isEnabled());
-        answerConfirmation(QMessageBox::Yes, true, package, "Uninstall package");
+        answerConfirmation(QMessageBox::Yes, true, package, "Uninstall this package");
         m_uninstall->click();
         QVERIFY(!m_uninstall->isEnabled());
         QCOMPARE(commands().size(), 5);
